@@ -69,9 +69,8 @@ fn main() -> Result<(), EvolutionError> {
     // this algorithm switches to mutation to explore; once they spread out again, it resumes
     // crossover. The separate thresholds prevent a small fluctuation from switching it back.
     // Its default binary tournaments pick the better of two random candidates as a parent.
-    let mut parameters = DiversityGuidedGeneticAlgorithmParameters::default();
-    parameters.population_size = population_size;
-    let mut evolution = DiversityGuidedGeneticAlgorithm::new(model, parameters)?
+    let mut evolution = DiversityGuidedGeneticAlgorithm::new(model)
+        .with_population_size(population_size)?
         .into_evolution()
         .with_seed(seed);
 

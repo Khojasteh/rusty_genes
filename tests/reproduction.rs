@@ -113,7 +113,7 @@ fn candidates_have_two_parents_even_when_only_the_fittest_can_be_selected() {
         let model = WeightedBits::new(weights, Objective::Maximize);
         let population = one_hot_population(&model, 10);
         let rates = FixedRates::new(1.0, 0.0).unwrap();
-        let reproduction = Reproduction::from_strategy(strategy).unwrap();
+        let reproduction = Reproduction::new(strategy.create_selector().unwrap());
         let parents = reproduction.selector().sampler(&population, 0);
         let mut rng = Rng::from_seed(0);
         for _ in 0..100 {
@@ -127,15 +127,12 @@ fn candidates_have_two_parents_even_when_only_the_fittest_can_be_selected() {
     }
 }
 
-/// Sets a survival policy of a reproduction.
-type SetSurvival = fn(&mut Reproduction<BitGenome>);
-
 /// The survival policies of the library, by name.
-fn policies() -> [(&'static str, SetSurvival); 3] {
+fn policies() -> [(&'static str, Box<dyn SurvivalPolicy<BitGenome>>); 3] {
     [
-        ("family competition", |r| r.set_survival(FamilyCompetition)),
-        ("place competition", |r| r.set_survival(PlaceCompetition)),
-        ("generational", |r| r.set_survival(Generational)),
+        ("family competition", Box::new(FamilyCompetition)),
+        ("place competition", Box::new(PlaceCompetition)),
+        ("generational", Box::new(Generational)),
     ]
 }
 
@@ -147,11 +144,10 @@ fn survival_compares_evaluated_genomes_using_the_population_objective() {
             Population::with_objective(vec![model.individual(&[initial])], objective).unwrap();
         // The candidate flips the only bit of its parent, which makes it less fit.
         let rates = FixedRates::new(0.0, 1.0).unwrap();
-        let mut reproduction = Reproduction::new(FixedParents(0));
-        for ((policy, set_survival), survivor) in
+        for ((policy, survival), survivor) in
             policies().into_iter().zip([initial, initial, !initial])
         {
-            set_survival(&mut reproduction);
+            let reproduction = Reproduction::new(FixedParents(0)).with_survival(survival);
             let mut next = Generation::new(1);
             reproduction.breed_into(
                 &model,
@@ -181,9 +177,8 @@ fn invalid_candidates_leave_the_population_in_place() {
         let changed_problem = WeightedBits::new(vec![1.0, 2.0, 3.0], objective);
         for first in [0, 1] {
             let rates = FixedRates::new(1.0, 0.0).unwrap();
-            let mut reproduction = Reproduction::new(FixedParents(first));
-            for (policy, set_survival) in policies() {
-                set_survival(&mut reproduction);
+            for (policy, survival) in policies() {
+                let reproduction = Reproduction::new(FixedParents(first)).with_survival(survival);
                 let mut next = Generation::new(2);
                 reproduction.breed_into(
                     &changed_problem,
@@ -335,9 +330,8 @@ fn places_that_survivors_leave_go_to_the_fittest_individuals() {
         [fittest, least_fit],
     ];
     let rates = FixedRates::new(0.0, 0.0).unwrap();
-    let mut reproduction = Reproduction::new(FixedParents(0));
-    for ((policy, set_survival), survivors) in policies().into_iter().zip(survivors) {
-        set_survival(&mut reproduction);
+    for ((policy, survival), survivors) in policies().into_iter().zip(survivors) {
+        let reproduction = Reproduction::new(FixedParents(0)).with_survival(survival);
         let mut next = Generation::new(2);
         reproduction.breed_into(
             &model,
@@ -356,9 +350,10 @@ fn repeated_candidates_do_not_shrink_the_generation() {
     let model = WeightedBits::new(vec![1.0; 10], Objective::Maximize);
     let population = one_hot_population(&model, 4);
     let rates = FixedRates::new(0.0, 0.0).unwrap();
-    let mut reproduction = Reproduction::from_strategy(SelectionStrategy::RouletteWheel).unwrap();
-    for (policy, set_survival) in policies() {
-        set_survival(&mut reproduction);
+    for (policy, survival) in policies() {
+        let reproduction =
+            Reproduction::new(SelectionStrategy::RouletteWheel.create_selector().unwrap())
+                .with_survival(survival);
         let mut offspring = Generation::new(4);
         offspring.insert(population.fittest().clone());
         reproduction.breed_into(
@@ -382,7 +377,8 @@ fn a_generation_is_smaller_only_when_the_problem_has_fewer_solutions() {
     let model = WeightedBits::new(vec![1.0; 2], Objective::Maximize);
     let population = one_hot_population(&model, 2);
     let rates = FixedRates::new(0.5, 0.5).unwrap();
-    let reproduction = Reproduction::from_strategy(SelectionStrategy::RouletteWheel).unwrap();
+    let reproduction =
+        Reproduction::new(SelectionStrategy::RouletteWheel.create_selector().unwrap());
 
     let mut offspring = Generation::new(10);
     reproduction.breed_into(
@@ -411,7 +407,8 @@ fn parallel_breeding_is_reproducible() {
     let model = WeightedBits::new(vec![1.0; 8], Objective::Maximize);
     let population = one_hot_population(&model, 8);
     let rates = FixedRates::new(0.9, 0.5).unwrap();
-    let reproduction = Reproduction::from_strategy(SelectionStrategy::Tournament(2)).unwrap();
+    let reproduction =
+        Reproduction::new(SelectionStrategy::Tournament(2).create_selector().unwrap());
     let breed = |threads| {
         rayon::ThreadPoolBuilder::new()
             .num_threads(threads)

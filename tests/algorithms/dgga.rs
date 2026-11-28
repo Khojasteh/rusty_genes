@@ -30,10 +30,9 @@ fn modes_switch_only_when_the_diversity_crosses_a_threshold() {
     );
     assert!((model.diversity(&Population::new(middle.clone()).unwrap()) - 0.25).abs() < 1e-12);
 
-    let mut parameters = DiversityGuidedGeneticAlgorithmParameters::default();
-    parameters.low_diversity = 0.1;
-    parameters.high_diversity = 0.3;
-    let mut algorithm = DiversityGuidedGeneticAlgorithm::new(model, parameters).unwrap();
+    let mut algorithm = DiversityGuidedGeneticAlgorithm::new(model)
+        .with_diversity_thresholds(0.1, 0.3)
+        .unwrap();
     let mut current = RunState::new(Population::new(high.clone()).unwrap());
     let mut exploring = Vec::new();
     for next in [middle.clone(), low, middle.clone(), high, middle.clone()] {
@@ -64,7 +63,7 @@ fn modes_switch_only_when_the_diversity_crosses_a_threshold() {
 #[test]
 fn exploration_mutates_every_candidate_and_exploitation_crosses_every_one_over() {
     let model = WeightedBits::new(vec![1.0; 4], Objective::Maximize);
-    let mut algorithm = DiversityGuidedGeneticAlgorithm::new(model, Default::default()).unwrap();
+    let mut algorithm = DiversityGuidedGeneticAlgorithm::new(model);
     let single =
         RunState::new(Population::new(vec![algorithm.model().individual(&[true; 4])]).unwrap());
     algorithm.prepare_generation(&single);

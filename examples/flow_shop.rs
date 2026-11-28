@@ -53,9 +53,8 @@ fn main() -> Result<(), EvolutionError> {
     // less often than those from weaker parents. The model below defines what crossover and
     // mutation do to a job order; the algorithm decides how often to use them.
     // Its default survival rule compares each candidate with its fitter parent.
-    let mut parameters = AdaptiveGeneticAlgorithmParameters::default();
-    parameters.population_size = population_size;
-    let mut evolution = AdaptiveGeneticAlgorithm::new(model, parameters)?
+    let mut evolution = AdaptiveGeneticAlgorithm::new(model)
+        .with_population_size(population_size)?
         .into_evolution()
         .with_seed(seed);
 

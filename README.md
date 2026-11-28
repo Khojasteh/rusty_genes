@@ -185,7 +185,7 @@ impl EvolutionModel for Sorting {
 }
 
 fn main() -> Result<(), EvolutionError> {
-    let mut evolution = GeneticAlgorithm::new(Sorting, Default::default())?
+    let mut evolution = GeneticAlgorithm::new(Sorting)
         .into_evolution()
         .with_seed(42);
 
@@ -232,24 +232,20 @@ point depends on the machine.
 ## Make the search your own
 
 The sorting example uses the algorithm's default settings. Once your model is working, you
-can tune the search through its parameters: change the population size, crossover and mutation
-probabilities, elitism, or the way parents are selected.
+can tune the search through the algorithm's `with_` methods: change the population size,
+crossover and mutation probabilities, elitism, or the way parents are selected.
 
-For example, to select parents using tournaments of four, start with the defaults and change
-the selection strategy:
+For example, to select parents using tournaments of four, replace the default selector:
 
-```rust
-use rusty_genes::*;
-
-let mut parameters = GeneticAlgorithmParameters::default();
-parameters.selection_strategy = SelectionStrategy::Tournament(4);
+```rust,ignore
+let algorithm = GeneticAlgorithm::new(model).with_selector(TournamentSelection::new(4)?);
 ```
 
-Pass these parameters to `GeneticAlgorithm::new(model, parameters)`. The other settings keep
-their default values, and the model stays the same.
+The other settings keep their default values, and the model stays the same.
 
 When you need behavior beyond the built-in settings, you can supply custom parent selectors
-and survival policies through `Reproduction`, or add local search with `EvolutionModel::improve`.
+and survival policies through `with_selector` and `with_survival`, or add local search with
+`EvolutionModel::improve`.
 For control over the steps of each generation, implement `EvolutionAlgorithm`.
 
 The [API documentation](https://docs.rs/rusty_genes) covers the strategies and their parameters,

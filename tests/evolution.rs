@@ -6,22 +6,27 @@ use support::*;
 fn evolution(objective: Objective, goal: Option<f64>) -> Evolution<GeneticAlgorithm<WeightedBits>> {
     let mut model = WeightedBits::new(vec![6.0], objective);
     model.goal = goal;
-    let mut configuration = GeneticAlgorithmParameters::default();
-    configuration.population_size = 1;
-    configuration.elitism_rate = 0.0;
-    configuration.mutation_rate = 1.0;
-    GeneticAlgorithm::new(model, configuration)
+    GeneticAlgorithm::new(model)
+        .with_population_size(1)
+        .unwrap()
+        .with_elitism_rate(0.0)
+        .unwrap()
+        .with_mutation_rate(1.0)
         .unwrap()
         .into_evolution()
         .with_seed(1)
 }
 
-fn parameters(size: usize, elitism: f64) -> GeneticAlgorithmParameters {
-    let mut parameters = GeneticAlgorithmParameters::default();
-    parameters.population_size = size;
-    parameters.elitism_rate = elitism;
-    parameters.mutation_rate = 1.0;
-    parameters
+fn genetic_algorithm<M: EvolutionModel>(
+    model: M,
+    size: usize,
+    elitism: f64,
+) -> GeneticAlgorithm<M> {
+    GeneticAlgorithm::new(model)
+        .with_population_size(size)
+        .and_then(|algorithm| algorithm.with_elitism_rate(elitism))
+        .and_then(|algorithm| algorithm.with_mutation_rate(1.0))
+        .unwrap()
 }
 
 #[test]
@@ -140,8 +145,7 @@ fn each_run_takes_its_goal_from_its_own_initial_population() {
         WeightedBits::new(vec![1.0, 2.0], Objective::Maximize),
         Mutex::new(Vec::new()),
     );
-    let mut evolution = GeneticAlgorithm::new(model, parameters(1, 0.0))
-        .unwrap()
+    let mut evolution = genetic_algorithm(model, 1, 0.0)
         .into_evolution()
         .with_seed(0);
     for genes in [vec![true, false], vec![false, false]] {
@@ -183,11 +187,12 @@ fn all_entry_points_and_both_algorithms_stop_at_the_goal() {
     generations.clear();
     let mut model = WeightedBits::new(vec![6.0], Objective::Minimize);
     model.goal = Some(0.0);
-    let mut configuration = AdaptiveGeneticAlgorithmParameters::default();
-    configuration.population_size = 1;
-    configuration.elitism_rate = 0.0;
-    configuration.minimum_mutation_rate = 1.0;
-    let mut aga = AdaptiveGeneticAlgorithm::new(model, configuration)
+    let mut aga = AdaptiveGeneticAlgorithm::new(model)
+        .with_population_size(1)
+        .unwrap()
+        .with_elitism_rate(0.0)
+        .unwrap()
+        .with_minimum_mutation_rate(1.0)
         .unwrap()
         .into_evolution();
     let outcome = aga.run(&vec![true], |s| {
@@ -201,10 +206,8 @@ fn all_entry_points_and_both_algorithms_stop_at_the_goal() {
 #[test]
 fn every_run_entry_preserves_the_best_genome_across_worse_generations() {
     for (objective, initial) in [(Objective::Maximize, true), (Objective::Minimize, false)] {
-        let mut algorithm =
-            GeneticAlgorithm::new(WeightedBits::new(vec![1.0], objective), parameters(1, 0.0))
-                .unwrap();
-        algorithm.reproduction_mut().set_survival(Generational);
+        let algorithm = genetic_algorithm(WeightedBits::new(vec![1.0], objective), 1, 0.0)
+            .with_survival(Generational);
         let mut evolution = algorithm.into_evolution().with_seed(0);
         let limits = Limits::new().generations(3);
         // Flipping the single bit with generational survival alternately loses and regains
@@ -237,10 +240,9 @@ fn every_run_entry_preserves_the_best_genome_across_worse_generations() {
 #[test]
 fn seeded_runs_are_independent_of_thread_count() {
     let run = |threads, seed| {
-        let mut configuration = AdaptiveGeneticAlgorithmParameters::default();
-        configuration.population_size = 20;
         let model = WeightedBits::new((1..=16).map(|v| v as f64).collect(), Objective::Maximize);
-        let mut evolution = AdaptiveGeneticAlgorithm::new(model, configuration)
+        let mut evolution = AdaptiveGeneticAlgorithm::new(model)
+            .with_population_size(20)
             .unwrap()
             .into_evolution()
             .with_seed(seed);
@@ -335,13 +337,7 @@ fn assert_runs_start_afresh<A: EvolutionAlgorithm<Model = Strengthening>>(algori
 
 #[test]
 fn every_run_resets_the_algorithm_and_model_before_creating_its_starting_individuals() {
-    assert_runs_start_afresh(
-        GeneticAlgorithm::new(Strengthening::new(), Default::default()).unwrap(),
-    );
-    assert_runs_start_afresh(
-        AdaptiveGeneticAlgorithm::new(Strengthening::new(), Default::default()).unwrap(),
-    );
-    assert_runs_start_afresh(
-        DiversityGuidedGeneticAlgorithm::new(Strengthening::new(), Default::default()).unwrap(),
-    );
+    assert_runs_start_afresh(GeneticAlgorithm::new(Strengthening::new()));
+    assert_runs_start_afresh(AdaptiveGeneticAlgorithm::new(Strengthening::new()));
+    assert_runs_start_afresh(DiversityGuidedGeneticAlgorithm::new(Strengthening::new()));
 }

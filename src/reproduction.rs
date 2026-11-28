@@ -15,54 +15,55 @@ use rayon::prelude::*;
 ///    is mutated.
 /// 3. The candidate is improved and evaluated.
 ///
-/// The algorithm breeding with the reproduction gives it the rates. A new reproduction uses the
-/// [`FamilyCompetition`] survival policy.
-pub struct Reproduction<I: Individual> {
-    selector: Box<dyn SelectionMechanism<I>>,
-    survival: Box<dyn SurvivalPolicy<I>>,
+/// The algorithm breeding with the reproduction gives it the rates. The reproduction selects
+/// parents by the mechanism `S` and chooses survivors by the policy `V`, which is
+/// [`FamilyCompetition`] for a new reproduction. A mechanism or policy chosen at run time, such as
+/// the boxed mechanism that [`SelectionStrategy::create_selector`] creates, can be used as a
+/// `Box<dyn SelectionMechanism<I>>` or `Box<dyn SurvivalPolicy<I>>`.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Reproduction<S, V = FamilyCompetition> {
+    selector: S,
+    survival: V,
 }
 
-impl<I: Individual> Reproduction<I> {
-    /// Creates a reproduction that selects parents by `selector`.
-    pub fn new(selector: impl SelectionMechanism<I> + 'static) -> Self {
-        Self::with_boxed_selector(Box::new(selector))
-    }
-
-    /// Creates a reproduction that selects parents by the mechanism of `strategy`.
-    ///
-    /// # Errors
-    /// Returns [`InvalidParameter`] if a parameter of the strategy is invalid.
-    pub fn from_strategy(strategy: SelectionStrategy) -> Result<Self, InvalidParameter> {
-        Ok(Self::with_boxed_selector(strategy.create_selector()?))
-    }
-
-    fn with_boxed_selector(selector: Box<dyn SelectionMechanism<I>>) -> Self {
+impl<S> Reproduction<S> {
+    /// Creates a reproduction that selects parents by `selector` and chooses survivors by
+    /// [`FamilyCompetition`].
+    pub fn new(selector: S) -> Self {
         Self {
             selector,
-            survival: Box::new(FamilyCompetition),
+            survival: FamilyCompetition,
+        }
+    }
+}
+
+impl<S, V> Reproduction<S, V> {
+    /// Replaces the mechanism that selects parents, and returns the reproduction.
+    pub fn with_selector<T>(self, selector: T) -> Reproduction<T, V> {
+        Reproduction {
+            selector,
+            survival: self.survival,
         }
     }
 
     /// Replaces the survival policy, and returns the reproduction.
-    pub fn with_survival(mut self, survival: impl SurvivalPolicy<I> + 'static) -> Self {
-        self.set_survival(survival);
-        self
-    }
-
-    /// Replaces the mechanism that selects parents.
-    pub fn set_selector(&mut self, selector: impl SelectionMechanism<I> + 'static) {
-        self.selector = Box::new(selector);
-    }
-
-    /// Replaces the survival policy.
-    pub fn set_survival(&mut self, survival: impl SurvivalPolicy<I> + 'static) {
-        self.survival = Box::new(survival);
+    pub fn with_survival<W>(self, survival: W) -> Reproduction<S, W> {
+        Reproduction {
+            selector: self.selector,
+            survival,
+        }
     }
 
     /// Returns the mechanism that selects parents.
     #[inline]
-    pub fn selector(&self) -> &dyn SelectionMechanism<I> {
-        &*self.selector
+    pub fn selector(&self) -> &S {
+        &self.selector
+    }
+
+    /// Returns the policy that chooses the survivors.
+    #[inline]
+    pub fn survival(&self) -> &V {
+        &self.survival
     }
 
     /// Breeds and evaluates one candidate, recording its parents' indices in the population.
@@ -73,7 +74,7 @@ impl<I: Individual> Reproduction<I> {
     ///
     /// The returned candidate may be invalid. This method applies no survival policy; its
     /// caller decides whether the candidate or a parent joins the next generation.
-    pub fn breed<'a, M>(
+    pub fn breed<'a, I, M>(
         &self,
         model: &M,
         parents: &dyn Sampler<'a, I>,
@@ -81,8 +82,8 @@ impl<I: Individual> Reproduction<I> {
         rng: &mut Rng,
     ) -> Candidate<I>
     where
+        I: Individual + 'a,
         M: EvolutionModel<Individual = I> + ?Sized,
-        I: 'a,
     {
         let population = parents.population();
         let (first, parent1) = parents.select(rng);
@@ -135,7 +136,7 @@ impl<I: Individual> Reproduction<I> {
     /// its own. The result therefore depends only on the state of `rng`, not on how the work is
     /// scheduled on threads, as long as the rates and the policy depend only on what they
     /// receive, and the model uses only the supplied generators for its random choices.
-    pub fn breed_into<M>(
+    pub fn breed_into<I, M>(
         &self,
         model: &M,
         state: &RunState<I>,
@@ -143,7 +144,10 @@ impl<I: Individual> Reproduction<I> {
         rates: &(impl BreedingRates<I> + Sync + ?Sized),
         rng: &mut Rng,
     ) where
+        I: Individual,
         M: EvolutionModel<Individual = I> + ?Sized,
+        S: SelectionMechanism<I>,
+        V: SurvivalPolicy<I>,
     {
         let population = state.population();
         let parents = self.selector.sampler(population, state.generation());

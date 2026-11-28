@@ -56,7 +56,7 @@ impl fmt::Display for StopReason {
 /// use rusty_genes::*;
 ///
 /// let limits = Limits::new().generations(500).stagnation(50);
-/// let mut evolution = GeneticAlgorithm::new(OneMaxEvolutionModel, Default::default())?
+/// let mut evolution = GeneticAlgorithm::new(OneMaxEvolutionModel)
 ///     .into_evolution()
 ///     .with_seed(42);
 ///
