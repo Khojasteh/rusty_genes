@@ -229,7 +229,11 @@ where
             ))),
     );
 
-    neighbors1.retain(|neighbor| neighbors2.contains(neighbor));
+    // Incomparable genes have no canonical ordering, so either orientation can match.
+    neighbors1.retain(|&(a, b)| {
+        neighbors2.contains(&(a, b))
+            || (a.partial_cmp(&b).is_none() && neighbors2.contains(&(b, a)))
+    });
     neighbors1
 }
 

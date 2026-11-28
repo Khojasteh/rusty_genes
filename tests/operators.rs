@@ -72,6 +72,29 @@ fn common_neighbors_handles_small_genomes_symmetrically() {
 }
 
 #[test]
+fn common_neighbors_matches_reversed_edges_of_incomparable_genes() {
+    use std::cmp::Ordering;
+
+    #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+    struct Gene(u8);
+
+    impl PartialOrd for Gene {
+        fn partial_cmp(&self, other: &Self) -> Option<Ordering> {
+            (self == other).then_some(Ordering::Equal)
+        }
+    }
+
+    let forward = [Gene(0), Gene(1), Gene(2), Gene(3)];
+    let reverse = [Gene(3), Gene(2), Gene(1), Gene(0)];
+
+    assert_eq!(common_neighbors(&forward, &reverse).len(), forward.len());
+    assert_eq!(
+        common_partitions(&forward, &reverse),
+        vec![forward.to_vec()]
+    );
+}
+
+#[test]
 fn common_partitions_keeps_a_chain_through_the_first_gene_whole() {
     // The common neighbors 4-5, 5-0, and 0-1 form one chain, which passes through the first
     // gene of the first genome.
