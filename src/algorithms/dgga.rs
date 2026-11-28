@@ -100,7 +100,7 @@ where
 /// belongs to the model's goal and to the limits and progress callback of the [`Evolution`].
 ///
 /// # Discrete genomes
-/// Populations remove duplicate genomes. Several distinct real-valued genomes can lie
+/// By default, populations remove duplicate genomes. Several distinct real-valued genomes can lie
 /// very close together; distinct bit strings or permutations remain separated by
 /// discrete changes. Their measured diversity can therefore stay above the default low
 /// threshold of 0.000005 even after the search has stopped improving. Crossover alone may then
@@ -117,16 +117,35 @@ where
 /// Nature VII, Lecture Notes in Computer Science 2439, pp. 462-471, 2002.
 ///
 /// # Example
-/// Runs the algorithm on the model of the [OneMax example], measuring the diversity of its bit
-/// strings by [`distance_to_average_point`].
+/// Runs the algorithm on a OneMax model, which counts the `true` bits of a bit string,
+/// measuring the diversity of its bit strings by [`distance_to_average_point`].
 /// ```
-/// # mod one_max { include!("../../examples/one_max.rs"); }
-/// # use one_max::*;
 /// use rusty_genes::*;
 ///
+/// # /// Counts the `true` bits of a bit string.
+/// # struct OneMax;
+/// #
+/// # impl EvolutionModel for OneMax {
+/// #     type Individual = ScoredGenome<Vec<bool>>;
+/// #
+/// #     fn crossover(&self, a: &Self::Individual, b: &Self::Individual, rng: &mut Rng) -> Self::Individual {
+/// #         ScoredGenome::new(PositionalCrossoverStrategy::SinglePoint.crossover(a.genome(), b.genome(), rng))
+/// #     }
+/// #
+/// #     fn mutate(&self, individual: &mut Self::Individual, rng: &mut Rng) {
+/// #         BinaryMutationStrategy::BitFlip.mutate(individual.genome_mut(), rng);
+/// #     }
+/// #
+/// #     fn evaluate(&self, individual: &mut Self::Individual, _: &mut Rng) -> Result<(), EvolutionError> {
+/// #         let ones = individual.genome().iter().filter(|&&bit| bit).count();
+/// #         individual.set_score(ones as f64);
+/// #         Ok(())
+/// #     }
+/// # }
+/// #
 /// // Each bit of a genome is a coordinate between 0 and 1.
-/// impl DiversityModel for OneMaxEvolutionModel {
-///     fn diversity(&self, population: &Population<OneMax>) -> f64 {
+/// impl DiversityModel for OneMax {
+///     fn diversity(&self, population: &Population<ScoredGenome<Vec<bool>>>) -> f64 {
 ///         let length = population[0].genome().len();
 ///         let bits = population.iter().map(|individual| {
 ///             individual.genome().iter().map(|&bit| f64::from(u8::from(bit)))
@@ -137,21 +156,20 @@ where
 ///
 /// const ONE_MAX_LENGTH: usize = 100;
 ///
-/// let mut evolution = DiversityGuidedGeneticAlgorithm::new(OneMaxEvolutionModel)
+/// let mut evolution = DiversityGuidedGeneticAlgorithm::new(OneMax)
 ///     .with_diversity_thresholds(0.15, 0.25)?
 ///     .with_selector(TournamentSelection::new(4)?)
 ///     .into_evolution()
 ///     .with_generation_limit(200);
 ///
+/// let random_bits = |rng: &mut Rng| (0..ONE_MAX_LENGTH).map(|_| rng.random_bool(0.5)).collect();
 /// let solution = evolution
-///     .run(&ONE_MAX_LENGTH)?
+///     .run_with(|_, _, rng| Ok(ScoredGenome::new(random_bits(rng))))?
 ///     .into_fittest_so_far();
 ///
 /// println!("Best score: {} of {}", solution.score(), ONE_MAX_LENGTH);
 /// # Ok::<(), EvolutionError>(())
 /// ```
-///
-/// [OneMax example]: https://github.com/Khojasteh/rusty_genes/blob/master/examples/one_max.rs
 pub struct DiversityGuidedGeneticAlgorithm<
     M: DiversityModel,
     S = TournamentSelection,

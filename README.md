@@ -161,7 +161,8 @@ impl EvolutionModel for Sorting {
 
     fn crossover(&self, a: &Arrangement, b: &Arrangement, rng: &mut Rng) -> Arrangement {
         // This crossover preserves a permutation: no number is lost or repeated.
-        let order = CrossoverStrategy::PartiallyMapped.crossover(&a.order, &b.order, rng);
+        let order =
+            PermutationCrossoverStrategy::PartiallyMapped.crossover(&a.order, &b.order, rng);
         Arrangement {
             order,
             score: f64::NAN,
@@ -169,7 +170,7 @@ impl EvolutionModel for Sorting {
     }
 
     fn mutate(&self, individual: &mut Arrangement, rng: &mut Rng) {
-        MutationStrategy::Swap.mutate(&mut individual.order, rng);
+        PermutationMutationStrategy::Swap.mutate(&mut individual.order, rng);
         individual.score = f64::NAN;
     }
 

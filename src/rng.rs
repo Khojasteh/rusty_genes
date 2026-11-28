@@ -2,7 +2,7 @@ use rand::{
     Rng as _, RngExt, SeedableRng,
     distr::{Distribution, Uniform, uniform::SampleRange},
     rngs::Xoshiro256PlusPlus,
-    seq::{IndexedRandom, SliceRandom},
+    seq::{IndexedRandom, SliceRandom, index},
 };
 use std::ops::Range;
 
@@ -139,6 +139,25 @@ impl Rng {
         self.0.random_range(range)
     }
 
+    /// Samples `count` distinct indices uniformly from `0..length`.
+    pub(crate) fn sample_indices(&mut self, length: usize, count: usize) -> index::IndexVec {
+        index::sample(&mut self.0, length, count)
+    }
+
+    /// Fills a small buffer using Floyd's sampling algorithm without allocating.
+    #[inline]
+    pub(crate) fn sample_small_indices(&mut self, length: u32, indices: &mut [u32]) {
+        for (i, upper) in (length - indices.len() as u32..length).enumerate() {
+            let index = self.0.random_range(..=upper);
+            // Previous draws were below `upper`, so it is available on a collision.
+            indices[i] = if indices[..i].contains(&index) {
+                upper
+            } else {
+                index
+            };
+        }
+    }
+
     /// Shuffles the elements of `slice` in place, so that every order is equally likely.
     #[inline]
     pub fn shuffle<T>(&mut self, slice: &mut [T]) {
@@ -149,6 +168,43 @@ impl Rng {
     #[inline]
     pub fn choose<'a, T>(&mut self, slice: &'a [T]) -> Option<&'a T> {
         slice.choose(&mut self.0)
+    }
+}
+
+/// Makes repeated random decisions with one probability, deciding each from one draw exactly as
+/// [`Rng::random_bool`] would, including for a probability outside `[0, 1]` or NaN.
+///
+/// [`Rng::random_f64`] uses the top 53 bits of one draw, scaled by 2^-53, so comparing those bits
+/// as an integer with the ceiling of the scaled probability gives the same decision without
+/// converting each draw to a float. The conversion of that ceiling to an integer saturates, and
+/// takes NaN to zero, so a probability of 0.0 or less, or NaN, never selects, and one of 1.0 or
+/// more always does.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) struct Selection {
+    cutoff: u64,
+}
+
+impl Selection {
+    const RANDOM_BITS: u32 = f64::MANTISSA_DIGITS;
+
+    /// Returns a decision maker for `probability`.
+    pub(crate) fn new(probability: f64) -> Self {
+        Self {
+            cutoff: (probability * (1_u64 << Self::RANDOM_BITS) as f64).ceil() as u64,
+        }
+    }
+
+    /// Returns whether this selection never selects, so that a loop of decisions can be
+    /// skipped without drawing.
+    #[inline]
+    pub(crate) fn never_selects(&self) -> bool {
+        self.cutoff == 0
+    }
+
+    /// Returns [`true`] with the probability of this selection, using one draw of `rng`.
+    #[inline]
+    pub(crate) fn selects(&self, rng: &mut Rng) -> bool {
+        rng.next_u64() >> (u64::BITS - Self::RANDOM_BITS) < self.cutoff
     }
 }
 

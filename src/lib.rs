@@ -19,7 +19,10 @@
 //! defines the steps of a custom algorithm.
 //!
 //! The crossover, mutation, and selection strategies are available as building blocks for models
-//! and algorithms: see [`CrossoverStrategy`], [`MutationStrategy`], and [`SelectionStrategy`].
+//! and algorithms: see [`PermutationCrossoverStrategy`] and [`PermutationMutationStrategy`] for
+//! permutations, [`PositionalCrossoverStrategy`] for genomes combined position by position,
+//! [`BinaryMutationStrategy`], [`RealMutationStrategy`], and [`CategoricalMutationStrategy`] for
+//! bits, real values, and categories, and [`SelectionStrategy`].
 //!
 //! Randomness comes from the library's own [`Rng`]. A run seeded by [`Evolution::with_seed`]
 //! gives the same result on any number of threads.

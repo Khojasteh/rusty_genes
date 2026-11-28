@@ -5,8 +5,8 @@
 // Together these values form its genome. Its score is the root mean square error (RMSE) at the
 // measured points: lower scores mean a closer fit, and zero would mean an exact fit.
 //
-// These genomes are coordinates, not permutations, so the model defines operators for real
-// numbers. Crossover blends the parents' values, and mutation moves one parameter a small step.
+// Each genome holds four real-valued parameters. Crossover blends the parents' values, and
+// uniform perturbation moves one randomly chosen parameter a small step.
 // Both keep the parameters inside the allowed bounds. A population holds several candidate fits.
 //
 // The diversity-guided genetic algorithm switches between crossover and mutation according to
@@ -56,10 +56,16 @@ fn main() -> Result<(), EvolutionError> {
 
     let measurements = sample_measurements(point_count);
     // The four intervals constrain the parameters that random creation and breeding may use.
-    let bounds: Bounds = [0.0..=5.0, 0.0..=1.0, 0.5..=4.0, -3.2..=3.2];
+    let bounds: ParameterRanges = [0.0..=5.0, 0.0..=1.0, 0.5..=4.0, -3.2..=3.2];
+    // Mutation changes one parameter at a time, within the bounds of that parameter alone.
+    let parameter_bounds = bounds
+        .iter()
+        .map(|range| Bounds::new(vec![range.clone()]))
+        .collect::<Result<Vec<_>, _>>()?;
     let model = CurveFittingModel {
         measurements,
         bounds,
+        parameter_bounds,
     };
     // Score the generating parameters as a reference; noise means their RMSE need not be zero.
     let mut generating_fit = Fit::from(TRUE_PARAMETERS);
@@ -168,21 +174,16 @@ impl Individual for Fit {
 }
 
 /// Allowed intervals for amplitude, decay, frequency, and phase, in genome order.
-type Bounds = [RangeInclusive<f64>; PARAMETER_COUNT];
-
-/// Limits a parameter to its allowed interval after crossover or mutation.
-fn clamp(value: f64, range: &RangeInclusive<f64>) -> f64 {
-    value.clamp(*range.start(), *range.end())
-}
+type ParameterRanges = [RangeInclusive<f64>; PARAMETER_COUNT];
 
 /// Interpolates across `range` using a uniformly sampled fraction in `[0, 1)`.
 fn random_in(range: &RangeInclusive<f64>, rng: &mut Rng) -> f64 {
     range.start() + rng.random_f64() * (range.end() - range.start())
 }
 
-impl RandomIndividual<Bounds> for Fit {
+impl RandomIndividual<ParameterRanges> for Fit {
     /// Creates a starting fit by drawing each parameter independently within its interval.
-    fn new_random(bounds: &Bounds, rng: &mut Rng) -> Self {
+    fn new_random(bounds: &ParameterRanges, rng: &mut Rng) -> Self {
         Self::from(std::array::from_fn(|i| random_in(&bounds[i], rng)))
     }
 }
@@ -192,7 +193,9 @@ struct CurveFittingModel {
     /// The measured points, as `(x, y)` pairs.
     measurements: Vec<(f64, f64)>,
     /// The allowed search space, also used to normalize the population's diversity.
-    bounds: Bounds,
+    bounds: ParameterRanges,
+    /// The interval of each parameter, as the bounds of a genome of that parameter alone.
+    parameter_bounds: Vec<Bounds>,
 }
 
 impl EvolutionModel for CurveFittingModel {
@@ -212,18 +215,23 @@ impl EvolutionModel for CurveFittingModel {
             // Allow values just outside the parents' interval to explore nearby alternatives.
             let extension = 0.5 * (a - b).abs();
             let blend = a.min(b) - extension..=a.max(b) + extension;
+            let range = &self.bounds[i];
             // Clamping keeps that exploration inside the problem's search space.
-            clamp(random_in(&blend, rng), &self.bounds[i])
+            random_in(&blend, rng).clamp(*range.start(), *range.end())
         }))
     }
 
     /// Moves one randomly chosen parameter by up to a tenth of its range, within its bounds.
     fn mutate(&self, fit: &mut Fit, rng: &mut Rng) {
-        // Vary one coordinate at a time, with a step scaled to that parameter's own range.
+        // Apply the operator to one dimension so each call selects exactly one parameter.
         let i = rng.random_range(0..PARAMETER_COUNT);
-        let range = &self.bounds[i];
-        let step = 0.1 * (range.end() - range.start()) * (2.0 * rng.random_f64() - 1.0);
-        fit.parameters[i] = clamp(fit.parameters[i] + step, range);
+        uniform_perturbation_mutation(
+            &mut fit.parameters[i..=i],
+            &self.parameter_bounds[i],
+            1.0,
+            0.1,
+            rng,
+        );
         // The cached error belongs to the old parameters and must be recomputed.
         fit.error = f64::NAN;
     }
