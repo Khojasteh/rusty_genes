@@ -5,7 +5,7 @@ use std::cmp::Ordering;
 /// Models select their objective through [`EvolutionModel::objective`](crate::EvolutionModel::objective).
 #[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
 pub enum Objective {
-    /// Higher scores are better. This is the default for existing models.
+    /// Higher scores are better. This is the default objective.
     #[default]
     Maximize,
     /// Lower scores are better, for example when minimizing distance or cost.
