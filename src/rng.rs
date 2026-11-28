@@ -1,10 +1,10 @@
 use rand::{
     Rng as _, RngExt, SeedableRng,
-    distr::{Distribution, Uniform},
+    distr::{Distribution, Uniform, uniform::SampleRange},
     rngs::Xoshiro256PlusPlus,
     seq::{IndexedRandom, SliceRandom},
 };
-use std::ops::{Range, RangeInclusive};
+use std::ops::Range;
 
 /// The random number generator of the evolutionary algorithms and their operators.
 ///
@@ -112,18 +112,30 @@ impl Rng {
         self.random_f64() < p
     }
 
-    /// Returns a value uniformly distributed in `range`.
+    /// Returns a `usize` uniformly distributed within `range`.
+    ///
+    /// Accepts `start..end`, `start..=end`, `..end`, and `..=end`. An omitted start is zero.
+    /// An inclusive upper endpoint may be [`usize::MAX`].
     ///
     /// # Panics
     /// Panics if `range` is empty.
+    ///
+    /// # Example
+    /// ```
+    /// use rusty_genes::Rng;
+    ///
+    /// let mut rng = Rng::from_seed(42);
+    /// assert!(rng.random_range(0..5) < 5);
+    /// let range = (usize::MAX - 4)..=usize::MAX;
+    /// let value = rng.random_range(range.clone());
+    /// assert!(range.contains(&value));
+    /// assert_eq!(rng.random_range(usize::MAX..=usize::MAX), usize::MAX);
+    /// ```
     #[inline]
-    pub fn random_range(&mut self, range: Range<usize>) -> usize {
-        self.0.random_range(range)
-    }
-
-    /// Samples inclusive index bounds without requiring a representable exclusive end.
-    #[inline]
-    pub(crate) fn random_range_inclusive(&mut self, range: RangeInclusive<usize>) -> usize {
+    pub fn random_range<R>(&mut self, range: R) -> usize
+    where
+        R: SampleRange<usize>,
+    {
         self.0.random_range(range)
     }
 
