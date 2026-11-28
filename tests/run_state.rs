@@ -102,7 +102,7 @@ fn a_failed_advance_leaves_the_state_unchanged() {
 
     let result = state.advance(|population| population.advance(&mut Generation::new(2)));
 
-    assert_eq!(result, Err(EvolutionError::EmptyPopulation));
+    assert_eq!(result, Err(EmptyPopulation));
     assert_eq!((state.generation(), state.stagnation()), (0, 0));
     assert_eq!(state.elapsed(), elapsed);
     assert_eq!(state.population().fittest().id, 1);

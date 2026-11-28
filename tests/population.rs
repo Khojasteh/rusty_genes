@@ -46,7 +46,7 @@ fn normalization_preserves_the_order_of_distinct_equal_score_genomes() {
     let mut invalid = vec![BitGenome::from(vec![])];
     assert!(matches!(
         population.replace(&mut invalid),
-        Err(EvolutionError::EmptyPopulation)
+        Err(EmptyPopulation)
     ));
     assert_eq!(population.len(), 3);
     assert!(invalid.is_empty());
@@ -82,7 +82,7 @@ fn minimization_preserves_native_scores() {
     assert_eq!(population.fittest().score(), -5.0);
     assert!(matches!(
         population.replace(&mut vec![BitGenome::from(vec![])]),
-        Err(EvolutionError::EmptyPopulation)
+        Err(EmptyPopulation)
     ));
     assert_eq!(population.objective(), Objective::Minimize);
     assert_eq!(population.take_fittest(), candidate(&model, 4));
@@ -222,13 +222,10 @@ fn new_discards_invalid_individuals_and_sorts_by_score() {
 
 #[test]
 fn new_fails_without_valid_individual() {
-    assert_eq!(
-        Population::<Mock>::new(vec![]).err(),
-        Some(EvolutionError::EmptyPopulation)
-    );
+    assert_eq!(Population::<Mock>::new(vec![]).err(), Some(EmptyPopulation));
     assert_eq!(
         Population::new(vec![mock(1, f64::NAN)]).err(),
-        Some(EvolutionError::EmptyPopulation)
+        Some(EmptyPopulation)
     );
 }
 
@@ -253,7 +250,7 @@ fn replace_without_valid_offspring_leaves_population_unchanged() {
 
     let result = population.replace(&mut offspring);
 
-    assert_eq!(result, Err(EvolutionError::EmptyPopulation));
+    assert_eq!(result, Err(EmptyPopulation));
     assert_eq!(population.fittest().id, 1);
     assert!(offspring.is_empty());
 }
@@ -283,6 +280,6 @@ fn advance_with_an_empty_generation_leaves_population_unchanged() {
 
     let result = population.advance(&mut Generation::new(2));
 
-    assert_eq!(result, Err(EvolutionError::EmptyPopulation));
+    assert_eq!(result, Err(EmptyPopulation));
     assert_eq!(population.fittest().id, 1);
 }

@@ -117,7 +117,9 @@ impl<A: EvolutionAlgorithm> Evolution<A> {
     /// # Errors
     /// Returns [`EvolutionError::EmptyPopulation`] if no valid individual could be generated, or
     /// if a generation ends up with no valid individual.
-    /// Returns [`EvolutionError::InvalidParameter`] if the model's goal score is not finite.
+    ///
+    /// # Panics
+    /// Panics if the model's goal score is not finite.
     pub fn run<T, F>(
         &mut self,
         args: &T,
@@ -149,7 +151,9 @@ impl<A: EvolutionAlgorithm> Evolution<A> {
     /// # Errors
     /// Returns [`EvolutionError::EmptyPopulation`] if the initial population has no valid
     /// individual, or if a generation ends up with no valid individual.
-    /// Returns [`EvolutionError::InvalidParameter`] if the model's goal score is not finite.
+    ///
+    /// # Panics
+    /// Panics if the model's goal score is not finite.
     pub fn evolve_individual<F>(
         &mut self,
         individual: IndividualOf<A>,
@@ -182,7 +186,9 @@ impl<A: EvolutionAlgorithm> Evolution<A> {
     /// # Errors
     /// Returns [`EvolutionError::EmptyPopulation`] if the initial population has no valid
     /// individual, or if a generation ends up with no valid individual.
-    /// Returns [`EvolutionError::InvalidParameter`] if the model's goal score is not finite.
+    ///
+    /// # Panics
+    /// Panics if the model's goal score is not finite.
     pub fn evolve_population<F>(
         &mut self,
         initial_population: Vec<IndividualOf<A>>,
@@ -218,11 +224,11 @@ impl<A: EvolutionAlgorithm> Evolution<A> {
         let population =
             Population::with_objective(initial_population, algorithm.model().objective())?;
         let goal_score = algorithm.model().goal_score(&population);
-        if goal_score.is_some_and(|goal| !goal.is_finite()) {
-            return Err(EvolutionError::invalid_parameter(
-                "goal_score",
-                "must be finite",
-            ));
+        if let Some(goal) = goal_score {
+            assert!(
+                goal.is_finite(),
+                "the goal score of the model must be finite, but is {goal}"
+            );
         }
         let mut state = RunState::started_at(population, started);
         let mut offspring = Generation::new(algorithm.population_size());

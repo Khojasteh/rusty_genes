@@ -88,15 +88,10 @@ impl AdaptiveGeneticAlgorithmParameters {
     /// Validates the parameters.
     ///
     /// # Errors
-    /// Returns [`EvolutionError::InvalidParameter`] for the first parameter that is outside
+    /// Returns [`InvalidParameter`] for the first parameter that is outside
     /// of its valid domain.
-    pub fn validate(&self) -> Result<(), EvolutionError> {
-        if self.population_size == 0 {
-            return Err(EvolutionError::invalid_parameter(
-                "population_size",
-                "must be positive",
-            ));
-        }
+    pub fn validate(&self) -> Result<(), InvalidParameter> {
+        check_positive_count("population_size", self.population_size)?;
         check_ratio("elitism_rate", self.elitism_rate)?;
         check_probability("crossover_rate", self.crossover_rate)?;
         check_probability("subaverage_crossover_rate", self.subaverage_crossover_rate)?;
@@ -173,11 +168,11 @@ impl<M: EvolutionModel> AdaptiveGeneticAlgorithm<M> {
     /// Creates an adaptive genetic algorithm that operates on `model` with the given parameters.
     ///
     /// # Errors
-    /// Returns [`EvolutionError::InvalidParameter`] if a parameter is invalid.
+    /// Returns [`InvalidParameter`] if a parameter is invalid.
     pub fn new(
         model: M,
         parameters: AdaptiveGeneticAlgorithmParameters,
-    ) -> Result<Self, EvolutionError> {
+    ) -> Result<Self, InvalidParameter> {
         parameters.validate()?;
         Ok(Self {
             model,

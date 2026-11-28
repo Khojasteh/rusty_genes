@@ -68,23 +68,18 @@ impl DiversityGuidedGeneticAlgorithmParameters {
     /// Validates the parameters.
     ///
     /// # Errors
-    /// Returns [`EvolutionError::InvalidParameter`] for the first parameter that is outside
+    /// Returns [`InvalidParameter`] for the first parameter that is outside
     /// of its valid domain.
-    pub fn validate(&self) -> Result<(), EvolutionError> {
-        if self.population_size == 0 {
-            return Err(EvolutionError::invalid_parameter(
-                "population_size",
-                "must be positive",
-            ));
-        }
+    pub fn validate(&self) -> Result<(), InvalidParameter> {
+        check_positive_count("population_size", self.population_size)?;
         check_ratio("elitism_rate", self.elitism_rate)?;
         check_probability("low_diversity", self.low_diversity)?;
         check_probability("high_diversity", self.high_diversity)?;
         if self.low_diversity > self.high_diversity {
-            return Err(EvolutionError::invalid_parameter(
-                "low_diversity",
-                "must not exceed high_diversity",
-            ));
+            return Err(InvalidParameter {
+                name: "low_diversity",
+                constraint: "must not exceed high_diversity",
+            });
         }
         self.selection_strategy.validate()
     }
@@ -258,11 +253,11 @@ impl<M: DiversityModel> DiversityGuidedGeneticAlgorithm<M> {
     /// parameters.
     ///
     /// # Errors
-    /// Returns [`EvolutionError::InvalidParameter`] if a parameter is invalid.
+    /// Returns [`InvalidParameter`] if a parameter is invalid.
     pub fn new(
         model: M,
         parameters: DiversityGuidedGeneticAlgorithmParameters,
-    ) -> Result<Self, EvolutionError> {
+    ) -> Result<Self, InvalidParameter> {
         parameters.validate()?;
         Ok(Self {
             model,

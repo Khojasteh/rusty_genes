@@ -105,20 +105,12 @@ fn a_run_stops_with_the_reason_its_callback_gives() {
 }
 
 #[test]
-fn invalid_goal_scores_are_rejected_before_progress() {
-    for goal in [f64::NAN, f64::INFINITY, f64::NEG_INFINITY] {
-        let result = evolution(Objective::Maximize, Some(goal))
-            .evolve_population(vec![BitGenome::from(vec![false])], |_| {
-                panic!("invalid goal reached progress")
-            });
-        assert!(matches!(
-            result,
-            Err(EvolutionError::InvalidParameter {
-                name: "goal_score",
-                ..
-            })
-        ));
-    }
+#[should_panic(expected = "the goal score of the model must be finite, but is NaN")]
+fn a_non_finite_goal_score_panics_before_progress() {
+    let _ = evolution(Objective::Maximize, Some(f64::NAN))
+        .evolve_population(vec![BitGenome::from(vec![false])], |_| {
+            panic!("invalid goal reached progress")
+        });
 }
 
 #[test]
