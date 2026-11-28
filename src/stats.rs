@@ -315,9 +315,16 @@ impl PopulatedStats {
 
         let count = items.len();
         let scale = Stats::scale_of(min).max(Stats::scale_of(max));
-        let scaled_mean = items.iter().map(|item| score(item) / scale).sum::<f64>() / count as f64;
+        // The reciprocal of a normal power of two is exactly representable, including
+        // the reciprocal of 2^1023. Keep accumulation order unchanged.
+        let inverse_scale = scale.recip();
+        let scaled_mean = items
+            .iter()
+            .map(|item| score(item) * inverse_scale)
+            .sum::<f64>()
+            / count as f64;
         let (sum, sum_of_squares) = items.iter().fold((0.0, 0.0), |(sum, squares), item| {
-            let deviation = score(item) / scale - scaled_mean;
+            let deviation = score(item) * inverse_scale - scaled_mean;
             (sum + deviation, squares + deviation * deviation)
         });
         let scaled_m2 = (sum_of_squares - sum * sum / count as f64).max(0.0);
@@ -393,7 +400,11 @@ impl PopulatedStats {
     ///
     #[inline]
     pub fn set_arg_min(&mut self, arg_min: usize) {
-        assert!(arg_min < self.count());
+        assert!(
+            arg_min < self.count(),
+            "minimum index {arg_min} is out of bounds for {} samples",
+            self.count()
+        );
         self.stats.arg_min = arg_min;
     }
 
@@ -406,7 +417,11 @@ impl PopulatedStats {
     ///
     #[inline]
     pub fn set_arg_max(&mut self, arg_max: usize) {
-        assert!(arg_max < self.count());
+        assert!(
+            arg_max < self.count(),
+            "maximum index {arg_max} is out of bounds for {} samples",
+            self.count()
+        );
         self.stats.arg_max = arg_max;
     }
 }
