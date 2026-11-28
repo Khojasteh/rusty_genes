@@ -61,7 +61,8 @@ impl WeightedBits {
 
     pub fn individual(&self, genes: &[bool]) -> BitGenome {
         let mut individual = BitGenome::from(genes.to_vec());
-        self.evaluate(&mut individual);
+        self.evaluate(&mut individual, &mut Rng::from_seed(0))
+            .unwrap();
         individual
     }
 }
@@ -97,7 +98,7 @@ impl EvolutionModel for WeightedBits {
             individual.score = f64::NAN;
         }
     }
-    fn evaluate(&self, individual: &mut BitGenome) {
+    fn evaluate(&self, individual: &mut BitGenome, _: &mut Rng) -> Result<(), EvolutionError> {
         individual.score =
             if individual.genes.len() == self.weights.len() && !individual.genes.is_empty() {
                 individual
@@ -109,5 +110,6 @@ impl EvolutionModel for WeightedBits {
             } else {
                 f64::NAN
             };
+        Ok(())
     }
 }

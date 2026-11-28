@@ -9,8 +9,9 @@ use std::{
 /// callback stops it.
 ///
 /// Choose an initialization method: [`run`](Self::run) for a random individual type,
-/// [`evolve_individual`](Self::evolve_individual) for a known solution and its mutated copies,
-/// or [`evolve_population`](Self::evolve_population) for a supplied collection of candidates.
+/// [`run_with`](Self::run_with) for a model-aware factory, [`evolve_individual`](Self::evolve_individual)
+/// for a known solution and its mutated copies, or [`evolve_population`](Self::evolve_population)
+/// for a supplied collection of candidates.
 ///
 /// Each run keeps its population and progress in a [`RunState`]. Before another generation is
 /// bred, the run checks the state in this order:
@@ -32,8 +33,9 @@ use std::{
 /// Without a seed, every run is seeded from the operating system. With a seed, set by
 /// [`with_seed`](Evolution::with_seed), every run starts from the same random state, so runs of
 /// the same algorithm and model from the same input produce the same result with the same
-/// version of this library, on any number of threads. This holds as long as the model and the
-/// algorithm are deterministic apart from the random number generators they are given, reset
+/// source version of this library, on any number of threads. This holds as long as the
+/// initializer, model, and algorithm are deterministic apart from their supplied random
+/// generators, the algorithm and model reset
 /// the state they adapt during a run in [`EvolutionAlgorithm::start_run`] and
 /// [`EvolutionModel::start_run`], which every run calls before it creates its starting
 /// individuals, and neither a time limit nor the progress callback stops the run by its
@@ -254,6 +256,8 @@ impl<A: EvolutionAlgorithm, P> Evolution<A, P> {
     /// # Errors
     /// Returns [`EvolutionError::EmptyPopulation`] if no valid individual could be generated, or
     /// if a generation ends up with no valid individual.
+    /// Propagates evaluator errors before the next population is committed; external model
+    /// effects are not rolled back. An error returns no [`Outcome`].
     pub fn run<T, O>(&mut self, args: &T) -> Result<Outcome<IndividualOf<A>>, EvolutionError>
     where
         T: Sync,
@@ -261,14 +265,40 @@ impl<A: EvolutionAlgorithm, P> Evolution<A, P> {
         P: FnMut(&RunState<IndividualOf<A>>) -> O,
         O: ProgressOutcome,
     {
-        let starting_individuals = |algorithm: &A, rng: &mut Rng| {
+        self.run_with(|_, _, rng| Ok(IndividualOf::<A>::new_random(args, rng)))
+    }
+
+    /// Creates a starting population with a model-aware factory, then runs the algorithm.
+    ///
+    /// `initialize` receives the model after its run reset, a zero-based slot index, and a
+    /// separate random stream for that slot. It is called in parallel once per configured
+    /// population slot. Results retain slot order, independently of scheduling. Use the index
+    /// to mix heuristic seeds and random candidates; the individual type need not implement
+    /// [`RandomIndividual`]. Initial scores need not be valid: repair and batch evaluation run
+    /// before the initial population is formed.
+    ///
+    /// # Errors
+    /// If initialization fails, all factory calls finish and the lowest-index error is returned
+    /// before evaluation or the progress callback. Evaluator and population errors propagate as
+    /// in [`run`](Self::run). Factory and model side effects are not rolled back.
+    pub fn run_with<S, O>(
+        &mut self,
+        initialize: S,
+    ) -> Result<Outcome<IndividualOf<A>>, EvolutionError>
+    where
+        S: Fn(&A::Model, usize, &mut Rng) -> Result<IndividualOf<A>, EvolutionError> + Sync,
+        P: FnMut(&RunState<IndividualOf<A>>) -> O,
+        O: ProgressOutcome,
+    {
+        self.evolve(|algorithm, rng| {
             let streams = rng.split();
-            (0..algorithm.population_size())
+            let model = algorithm.model();
+            let results = (0..algorithm.population_size())
                 .into_par_iter()
-                .map(|index| IndividualOf::<A>::new_random(args, &mut streams.rng(index as u64)))
-                .collect()
-        };
-        self.evolve(starting_individuals)
+                .map(|index| initialize(model, index, &mut streams.rng(index as u64)))
+                .collect::<Vec<_>>();
+            results.into_iter().collect()
+        })
     }
 
     /// Starts from a known solution and its mutated copies, until the goal, the progress
@@ -282,6 +312,8 @@ impl<A: EvolutionAlgorithm, P> Evolution<A, P> {
     /// # Errors
     /// Returns [`EvolutionError::EmptyPopulation`] if the initial population has no valid
     /// individual, or if a generation ends up with no valid individual.
+    /// Evaluator errors propagate before the next population is committed; external model
+    /// effects are not rolled back. An error returns no [`Outcome`].
     pub fn evolve_individual<O>(
         &mut self,
         individual: IndividualOf<A>,
@@ -301,7 +333,7 @@ impl<A: EvolutionAlgorithm, P> Evolution<A, P> {
                 copy
             }));
             individuals.push(individual);
-            individuals
+            Ok(individuals)
         };
         self.evolve(starting_individuals)
     }
@@ -315,6 +347,8 @@ impl<A: EvolutionAlgorithm, P> Evolution<A, P> {
     /// # Errors
     /// Returns [`EvolutionError::EmptyPopulation`] if the initial population has no valid
     /// individual, or if a generation ends up with no valid individual.
+    /// Propagates evaluator errors before the next population is committed; external model
+    /// effects are not rolled back. An error returns no [`Outcome`].
     pub fn evolve_population<O>(
         &mut self,
         initial_population: Vec<IndividualOf<A>>,
@@ -323,7 +357,7 @@ impl<A: EvolutionAlgorithm, P> Evolution<A, P> {
         P: FnMut(&RunState<IndividualOf<A>>) -> O,
         O: ProgressOutcome,
     {
-        self.evolve(|_, _| initial_population)
+        self.evolve(|_, _| Ok(initial_population))
     }
 
     fn new_rng(&self) -> Rng {
@@ -337,7 +371,7 @@ impl<A: EvolutionAlgorithm, P> Evolution<A, P> {
         starting_individuals: S,
     ) -> Result<Outcome<IndividualOf<A>>, EvolutionError>
     where
-        S: FnOnce(&A, &mut Rng) -> Vec<IndividualOf<A>>,
+        S: FnOnce(&A, &mut Rng) -> Result<Vec<IndividualOf<A>>, EvolutionError>,
         P: FnMut(&RunState<IndividualOf<A>>) -> O,
         O: ProgressOutcome,
     {
@@ -347,8 +381,8 @@ impl<A: EvolutionAlgorithm, P> Evolution<A, P> {
         let progress = &mut self.progress;
         let algorithm = &mut self.algorithm;
         algorithm.start_run();
-        let mut initial_population = starting_individuals(algorithm, &mut rng);
-        algorithm.evaluate_initial(&mut initial_population);
+        let mut initial_population = starting_individuals(algorithm, &mut rng)?;
+        algorithm.evaluate_initial(&mut initial_population, &mut rng)?;
         let population =
             Population::with_objective(initial_population, algorithm.model().objective())?;
         let goal_score = algorithm.model().goal_score(&population);
@@ -379,7 +413,7 @@ impl<A: EvolutionAlgorithm, P> Evolution<A, P> {
             offspring.clear();
             algorithm.prepare_generation(&state);
             algorithm.select_elites(state.population(), &mut offspring);
-            algorithm.generate_offspring(&state, &mut offspring, &mut rng);
+            algorithm.generate_offspring(&state, &mut offspring, &mut rng)?;
             state.advance(|population| algorithm.replace_population(population, &mut offspring))?;
         };
 

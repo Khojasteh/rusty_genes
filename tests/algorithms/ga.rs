@@ -23,7 +23,9 @@ fn breeding_fills_the_slot_after_elites() {
         .into_iter()
         .map(BitGenome::from)
         .collect::<Vec<_>>();
-        algorithm.evaluate_initial(&mut individuals);
+        algorithm
+            .evaluate_initial(&mut individuals, &mut Rng::from_seed(0))
+            .unwrap();
         let state = RunState::new(Population::with_objective(individuals, objective).unwrap());
         algorithm.prepare_generation(&state);
         let mut offspring = Generation::new(4);
@@ -32,7 +34,9 @@ fn breeding_fills_the_slot_after_elites() {
             offspring.iter().map(Individual::score).collect::<Vec<_>>(),
             elites
         );
-        algorithm.generate_offspring(&state, &mut offspring, &mut Rng::from_seed(0));
+        algorithm
+            .generate_offspring(&state, &mut offspring, &mut Rng::from_seed(0))
+            .unwrap();
         assert_eq!(offspring.len(), 4);
     }
 }

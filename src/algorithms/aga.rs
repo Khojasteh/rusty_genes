@@ -316,10 +316,10 @@ where
         state: &RunState<M::Individual>,
         offspring: &mut Generation<M::Individual>,
         rng: &mut Rng,
-    ) {
+    ) -> Result<(), EvolutionError> {
         let rates = FitnessRates::new(self.rates, state.population());
         self.reproduction
-            .breed_into(&self.model, state, offspring, &rates, rng);
+            .breed_into(&self.model, state, offspring, &rates, rng)
     }
 }
 

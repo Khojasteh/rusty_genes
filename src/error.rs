@@ -10,6 +10,29 @@ pub enum EvolutionError {
 
     /// There is no valid individual to form a population from; see [`EmptyPopulation`].
     EmptyPopulation,
+
+    /// An evaluator could not score a candidate or batch, as distinct from an infeasible genome.
+    Evaluation { message: String },
+
+    /// A caller-supplied initializer could not construct a starting candidate.
+    Initialization { message: String },
+}
+
+impl EvolutionError {
+    /// Describes an operational scoring failure. Invalid solutions should instead be assigned
+    /// a score or validity state that excludes them from the population.
+    pub fn evaluation(message: impl Into<String>) -> Self {
+        Self::Evaluation {
+            message: message.into(),
+        }
+    }
+
+    /// Describes a failure to create a starting candidate.
+    pub fn initialization(message: impl Into<String>) -> Self {
+        Self::Initialization {
+            message: message.into(),
+        }
+    }
 }
 
 impl fmt::Display for EvolutionError {
@@ -17,6 +40,8 @@ impl fmt::Display for EvolutionError {
         match self {
             Self::InvalidParameter(error) => error.fmt(f),
             Self::EmptyPopulation => EmptyPopulation.fmt(f),
+            Self::Evaluation { message } => write!(f, "evaluation failed: {message}"),
+            Self::Initialization { message } => write!(f, "initialization failed: {message}"),
         }
     }
 }

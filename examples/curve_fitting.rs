@@ -59,11 +59,11 @@ fn main() -> Result<(), EvolutionError> {
     let bounds: Bounds = [0.0..=5.0, 0.0..=1.0, 0.5..=4.0, -3.2..=3.2];
     let model = CurveFittingModel {
         measurements,
-        bounds: bounds.clone(),
+        bounds,
     };
     // Score the generating parameters as a reference; noise means their RMSE need not be zero.
     let mut generating_fit = Fit::from(TRUE_PARAMETERS);
-    model.evaluate(&mut generating_fit);
+    model.evaluate(&mut generating_fit, &mut Rng::from_seed(seed))?;
 
     // Diversity describes how spread out the candidate fits are. When they crowd together,
     // this algorithm switches to mutation to explore; once they spread out again, it resumes
@@ -90,10 +90,10 @@ fn main() -> Result<(), EvolutionError> {
     evolution.set_generation_limit(Some(generation_limit));
     evolution.set_stagnation_limit(Some(stagnation_limit));
     evolution.set_time_limit(time_limit);
-    // `run` samples starting parameters inside the bounds and evaluates them as generation
-    // zero. The callback reports progress, and the limits decide whether another generation
-    // may be bred.
-    let outcome = evolution.run(&bounds)?;
+    // `run_with` samples starting parameters inside the model's bounds and evaluates them as
+    // generation zero. The callback reports progress, and the limits decide whether another
+    // generation may be bred.
+    let outcome = evolution.run_with(|model, _, rng| Ok(Fit::new_random(&model.bounds, rng)))?;
 
     // Report the best fit from any generation. Compare errors as well as parameters, since
     // fitting the noisy measurements does not require recovering the generating values exactly.
@@ -229,7 +229,7 @@ impl EvolutionModel for CurveFittingModel {
     }
 
     /// Caches the RMSE of the curve at every measured point; the algorithm minimizes it.
-    fn evaluate(&self, fit: &mut Fit) {
+    fn evaluate(&self, fit: &mut Fit, _: &mut Rng) -> Result<(), EvolutionError> {
         // Squaring penalizes large deviations and prevents positive and negative ones canceling.
         let squared_error = self
             .measurements
@@ -238,6 +238,7 @@ impl EvolutionModel for CurveFittingModel {
             .sum::<f64>();
         // Averaging and taking the square root returns the error to the measured y units.
         fit.error = (squared_error / self.measurements.len() as f64).sqrt();
+        Ok(())
     }
 }
 

@@ -76,7 +76,9 @@ impl EvolutionModel for Recorder {
         self.bred.lock().unwrap().push(individual.clone());
     }
 
-    fn evaluate(&self, _: &mut Tagged) {}
+    fn evaluate(&self, _: &mut Tagged, _: &mut Rng) -> Result<(), EvolutionError> {
+        Ok(())
+    }
 }
 
 /// Breeds `count` candidates from a population with the given scores, whose parents are
@@ -108,11 +110,13 @@ fn breed(objective: Objective, scores: &[f64], rates: [f64; 5], count: usize) ->
         .unwrap()
         .with_selector(ElitistSelection::new(0.0).unwrap());
     let mut next = Generation::new(count);
-    algorithm.generate_offspring(
-        &RunState::new(population),
-        &mut next,
-        &mut Rng::from_seed(1),
-    );
+    algorithm
+        .generate_offspring(
+            &RunState::new(population),
+            &mut next,
+            &mut Rng::from_seed(1),
+        )
+        .unwrap();
     let bred = algorithm.model().bred.lock().unwrap().clone();
     assert_eq!(bred.len(), count);
     bred
