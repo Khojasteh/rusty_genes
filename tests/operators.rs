@@ -9,6 +9,34 @@ mod support;
 use rusty_genes::*;
 
 #[test]
+fn random_range_accepts_exclusive_and_inclusive_bounds() {
+    let mut rng = Rng::from_seed(0);
+    assert_eq!(rng.random_range(usize::MAX - 1..usize::MAX), usize::MAX - 1);
+    assert_eq!(rng.random_range(usize::MAX..=usize::MAX), usize::MAX);
+    assert_eq!(rng.random_range(..1), 0);
+    assert_eq!(rng.random_range(..=0), 0);
+}
+
+#[test]
+#[should_panic(expected = "cannot sample empty range")]
+fn random_range_rejects_an_empty_range() {
+    Rng::from_seed(0).random_range(2..2);
+}
+
+#[test]
+#[cfg_attr(
+    debug_assertions,
+    should_panic(expected = "sampling a non-empty range requires n > 0")
+)]
+#[cfg_attr(
+    not(debug_assertions),
+    should_panic(expected = "range lengths must satisfy min_len <= max_len <= n")
+)]
+fn random_range_rejects_zero_size() {
+    random_range(0, &mut Rng::from_seed(0));
+}
+
+#[test]
 fn bounded_ranges_allow_the_maximum_length() {
     let mut rng = Rng::from_seed(0);
     assert_eq!(

@@ -102,7 +102,10 @@ impl Hasher for GeneHasher {
 /// ```
 #[inline]
 pub fn random_pair(n: usize, rng: &mut Rng) -> (usize, usize) {
-    assert!(n >= 2);
+    assert!(
+        n >= 2,
+        "sampling a pair requires at least two indices, got {n}"
+    );
 
     let p1 = rng.random_range(0..n);
     let mut p2 = rng.random_range(0..n - 1);
@@ -129,7 +132,7 @@ pub fn random_pair(n: usize, rng: &mut Rng) -> (usize, usize) {
 /// ```
 #[inline]
 pub fn random_range(n: usize, rng: &mut Rng) -> std::ops::Range<usize> {
-    assert!(n != 0);
+    debug_assert!(n != 0, "sampling a non-empty range requires n > 0");
     bounded_random_range(n, 1, n, rng)
 }
 
@@ -161,10 +164,13 @@ pub fn bounded_random_range(
     max_len: usize,
     rng: &mut Rng,
 ) -> std::ops::Range<usize> {
-    assert!(min_len <= max_len && max_len <= n);
+    assert!(
+        min_len <= max_len && max_len <= n,
+        "range lengths must satisfy min_len <= max_len <= n (got {min_len}, {max_len}, {n})"
+    );
 
-    let length = rng.random_range_inclusive(min_len..=max_len);
-    let start = rng.random_range_inclusive(0..=n - length);
+    let length = rng.random_range(min_len..=max_len);
+    let start = rng.random_range(0..=n - length);
     let end = start + length;
     start..end
 }
