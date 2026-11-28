@@ -454,7 +454,12 @@ pub fn benchmark_generation_steps<M: Measurement>(
         group.bench_function(format!("select_survivors ({name})"), |b| {
             let mut rng = Rng::from_seed(0);
             b.iter_batched(
-                || (candidates.clone(), Generation::new(population_size)),
+                || {
+                    (
+                        candidates.clone(),
+                        population.next_generation(population_size),
+                    )
+                },
                 |(candidates, mut next)| {
                     policy.select_survivors(population, candidates, &mut next, &mut rng);
                     next
@@ -515,7 +520,11 @@ fn bench_generate_offspring<A: EvolutionAlgorithm, M: Measurement>(
 ) {
     let mut rng = Rng::from_seed(0);
     b.iter_batched_ref(
-        || Generation::new(algorithm.population_size()),
+        || {
+            state
+                .population()
+                .next_generation(algorithm.population_size())
+        },
         |offspring| {
             algorithm
                 .generate_offspring(state, offspring, &mut rng)

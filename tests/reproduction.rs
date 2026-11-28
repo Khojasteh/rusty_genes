@@ -154,7 +154,7 @@ fn survival_compares_evaluated_genomes_using_the_population_objective() {
             policies().into_iter().zip([initial, initial, !initial])
         {
             let reproduction = Reproduction::new(FixedParents(0)).with_survival(survival);
-            let mut next = Generation::new(1);
+            let mut next = Generation::new(1, Duplicates::Deny);
             reproduction
                 .breed_into(
                     &model,
@@ -187,7 +187,7 @@ fn invalid_candidates_leave_the_population_in_place() {
             let rates = FixedRates::new(1.0, 0.0).unwrap();
             for (policy, survival) in policies() {
                 let reproduction = Reproduction::new(FixedParents(first)).with_survival(survival);
-                let mut next = Generation::new(2);
+                let mut next = Generation::new(2, Duplicates::Deny);
                 reproduction
                     .breed_into(
                         &changed_problem,
@@ -219,7 +219,7 @@ fn family_competition_keeps_a_candidate_or_else_its_fittest_parent() {
     // With the less fit parent first, the crossover is fitter than both parents.
     let rates = FixedRates::new(1.0, 0.0).unwrap();
     let reproduction = Reproduction::new(FixedParents(0));
-    let mut next = Generation::new(1);
+    let mut next = Generation::new(1, Duplicates::Deny);
     reproduction
         .breed_into(
             &model,
@@ -234,7 +234,7 @@ fn family_competition_keeps_a_candidate_or_else_its_fittest_parent() {
     // With the fitter parent first, the crossover is less fit than that parent, which survives.
     let rates = FixedRates::new(1.0, 0.0).unwrap();
     let reproduction = Reproduction::new(FixedParents(1));
-    let mut next = Generation::new(1);
+    let mut next = Generation::new(1, Duplicates::Deny);
     reproduction
         .breed_into(
             &model,
@@ -259,7 +259,7 @@ fn place_competition_replaces_only_the_fittest_parent_of_a_fitter_candidate() {
     // With the less fit parent first, the crossover is fitter than both parents.
     let rates = FixedRates::new(1.0, 0.0).unwrap();
     let reproduction = Reproduction::new(FixedParents(0)).with_survival(PlaceCompetition);
-    let mut next = Generation::new(2);
+    let mut next = Generation::new(2, Duplicates::Deny);
     reproduction
         .breed_into(
             &model,
@@ -275,7 +275,7 @@ fn place_competition_replaces_only_the_fittest_parent_of_a_fitter_candidate() {
     // keep their places.
     let rates = FixedRates::new(1.0, 0.0).unwrap();
     let reproduction = Reproduction::new(FixedParents(1)).with_survival(PlaceCompetition);
-    let mut next = Generation::new(2);
+    let mut next = Generation::new(2, Duplicates::Deny);
     reproduction
         .breed_into(
             &model,
@@ -312,7 +312,7 @@ fn place_competition_gives_places_that_holders_leave_to_the_fittest_other_candid
         ];
 
         // The two holders leave one place, which the fitter of the other candidates takes.
-        let mut next = Generation::new(3);
+        let mut next = Generation::new(3, Duplicates::Deny);
         PlaceCompetition.select_survivors(
             &population,
             candidates,
@@ -350,7 +350,7 @@ fn places_that_survivors_leave_go_to_the_fittest_individuals() {
     let rates = FixedRates::new(0.0, 0.0).unwrap();
     for ((policy, survival), survivors) in policies().into_iter().zip(survivors) {
         let reproduction = Reproduction::new(FixedParents(0)).with_survival(survival);
-        let mut next = Generation::new(2);
+        let mut next = Generation::new(2, Duplicates::Deny);
         reproduction
             .breed_into(
                 &model,
@@ -374,7 +374,7 @@ fn repeated_candidates_do_not_shrink_the_generation() {
         let reproduction =
             Reproduction::new(SelectionStrategy::RouletteWheel.create_selector().unwrap())
                 .with_survival(survival);
-        let mut offspring = Generation::new(4);
+        let mut offspring = Generation::new(4, Duplicates::Deny);
         offspring.insert(population.fittest().clone());
         reproduction
             .breed_into(
@@ -402,7 +402,7 @@ fn a_generation_is_smaller_only_when_the_problem_has_fewer_solutions() {
     let reproduction =
         Reproduction::new(SelectionStrategy::RouletteWheel.create_selector().unwrap());
 
-    let mut offspring = Generation::new(10);
+    let mut offspring = Generation::new(10, Duplicates::Deny);
     reproduction
         .breed_into(
             &model,
@@ -439,7 +439,7 @@ fn parallel_breeding_is_reproducible() {
             .build()
             .unwrap()
             .install(|| {
-                let mut offspring = Generation::new(50);
+                let mut offspring = Generation::new(50, Duplicates::Deny);
                 reproduction
                     .breed_into(
                         &model,

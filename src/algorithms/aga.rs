@@ -68,6 +68,7 @@ pub struct AdaptiveGeneticAlgorithm<
 > {
     model: M,
     population_size: usize,
+    duplicates: Duplicates,
     elitism_rate: f64,
     rates: AdaptiveRates,
     reproduction: Reproduction<S, V>,
@@ -88,6 +89,7 @@ impl<M: EvolutionModel> AdaptiveGeneticAlgorithm<M> {
     ///
     /// # Default Settings
     /// * population size: 100
+    /// * duplicates: [`Duplicates::Deny`]
     /// * elitism rate: 0.01
     /// * crossover rate: 1.0
     /// * subaverage crossover rate: 1.0
@@ -100,6 +102,7 @@ impl<M: EvolutionModel> AdaptiveGeneticAlgorithm<M> {
         Self {
             model,
             population_size: 100,
+            duplicates: Duplicates::Deny,
             elitism_rate: 0.01,
             rates: AdaptiveRates {
                 crossover: 1.0,
@@ -116,7 +119,8 @@ impl<M: EvolutionModel> AdaptiveGeneticAlgorithm<M> {
 impl<M: EvolutionModel, S, V> AdaptiveGeneticAlgorithm<M, S, V> {
     /// Sets the target number of individuals in a full generation.
     ///
-    /// A generation may be smaller when survival cannot supply enough valid, distinct genomes.
+    /// A generation may be smaller when survival cannot supply enough valid individuals, such
+    /// as under [`Duplicates::Deny`].
     ///
     /// # Errors
     /// Returns [`InvalidParameter`] if `size` is zero.
@@ -124,6 +128,12 @@ impl<M: EvolutionModel, S, V> AdaptiveGeneticAlgorithm<M, S, V> {
         check_positive_count("population_size", size)?;
         self.population_size = size;
         Ok(self)
+    }
+
+    /// Chooses whether equal genomes may occupy separate places in the populations of its runs.
+    pub fn with_duplicates(mut self, duplicates: Duplicates) -> Self {
+        self.duplicates = duplicates;
+        self
     }
 
     /// Returns the fraction of the population reserved for the fittest current individuals.
@@ -246,6 +256,7 @@ impl<M: EvolutionModel, S, V> AdaptiveGeneticAlgorithm<M, S, V> {
         AdaptiveGeneticAlgorithm {
             model: self.model,
             population_size: self.population_size,
+            duplicates: self.duplicates,
             elitism_rate: self.elitism_rate,
             rates: self.rates,
             reproduction: self.reproduction.with_selector(selector),
@@ -260,6 +271,7 @@ impl<M: EvolutionModel, S, V> AdaptiveGeneticAlgorithm<M, S, V> {
         AdaptiveGeneticAlgorithm {
             model: self.model,
             population_size: self.population_size,
+            duplicates: self.duplicates,
             elitism_rate: self.elitism_rate,
             rates: self.rates,
             reproduction: self.reproduction.with_survival(survival),
@@ -289,6 +301,11 @@ where
     #[inline]
     fn population_size(&self) -> usize {
         self.population_size
+    }
+
+    #[inline]
+    fn duplicates(&self) -> Duplicates {
+        self.duplicates
     }
 
     #[inline]

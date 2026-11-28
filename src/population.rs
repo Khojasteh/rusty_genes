@@ -6,20 +6,39 @@ use std::{
     sync::OnceLock,
 };
 
-/// A non-empty set of valid, distinct individuals, ranked by their score.
+/// Whether equal genomes may occupy separate places in a population and its generations.
 ///
-/// A population is never empty, and it holds only valid and distinct individuals, sorted by
+/// Equality and hashing describe genome identity, so a duplicate is an individual whose genome
+/// equals another's, whatever their scores. An algorithm's
+/// [`duplicates`](EvolutionAlgorithm::duplicates) chooses the rule of its runs.
+#[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
+pub enum Duplicates {
+    /// Equal genomes hold separate places and count separately in parent selection and
+    /// statistics. This suits searches in which repeated genomes carry information, such as the
+    /// repeated evaluations of a noisy score or the sampling frequencies of a small search space.
+    Allow,
+    /// Each genome holds at most one place, which keeps the population diverse. A population
+    /// keeps the best evaluated copy of equal genomes, and a [`Generation`] keeps the first one
+    /// inserted.
+    #[default]
+    Deny,
+}
+
+/// A non-empty collection of valid individuals, ranked by their score.
+///
+/// A population is never empty, and it holds only valid individuals, sorted by
 /// their score from worst to best according to its [`objective`](Population::objective).
 /// This is ascending score order for maximization and descending for minimization.
-/// Individuals are distinct according to their [`PartialEq`] implementation.
+/// By default, individuals are distinct according to [`PartialEq`].
+/// [`with_options`](Self::with_options) can instead preserve duplicates.
 ///
-/// A population holds only the individuals of one generation. The history of a run, such as
-/// its generation number and the fittest individual of any generation, is kept by the
-/// [`RunState`] that holds the population.
+/// A population holds only the individuals of one generation. [`RunState`] also keeps the
+/// generation number, stagnation count, elapsed time, and best individual seen so far.
 pub struct Population<I: Individual> {
     individuals: Vec<I>,
     stats: OnceLock<PopulatedStats>,
     objective: Objective,
+    duplicates: Duplicates,
 }
 
 impl<I: Individual> Population<I> {
@@ -46,23 +65,44 @@ impl<I: Individual> Population<I> {
     /// # Errors
     /// Returns [`EmptyPopulation`] if no valid individual is given.
     pub fn with_objective(
-        mut individuals: Vec<I>,
+        individuals: Vec<I>,
         objective: Objective,
     ) -> Result<Self, EmptyPopulation> {
-        normalize(&mut individuals, objective)?;
+        Self::with_options(individuals, objective, Duplicates::Deny)
+    }
+
+    /// Creates a population with an explicit optimization direction and [`Duplicates`] rule,
+    /// both fixed for its life.
+    ///
+    /// Invalid individuals are always discarded. Under [`Duplicates::Deny`], normalization keeps
+    /// the best evaluation of equal genomes. Under [`Duplicates::Allow`], equal genomes retain
+    /// separate places and contribute separately to statistics and parent selection. Equal scores
+    /// retain their input order.
+    ///
+    /// # Errors
+    /// Returns [`EmptyPopulation`] when no valid individual remains.
+    pub fn with_options(
+        mut individuals: Vec<I>,
+        objective: Objective,
+        duplicates: Duplicates,
+    ) -> Result<Self, EmptyPopulation> {
+        normalize(&mut individuals, objective, duplicates)?;
         Ok(Self {
             individuals,
             stats: OnceLock::new(),
             objective,
+            duplicates,
         })
     }
 
     /// Replaces the individuals of the population with those of `offspring`.
     ///
-    /// The individuals in `offspring` are normalized the same way as in [`Population::new`].
+    /// The individuals in `offspring` are normalized under this population's fixed objective
+    /// and [`Duplicates`] rule. When duplicates are allowed, repeated genomes retain separate
+    /// places.
     /// Upon success, `offspring` contains the individuals that the population held before.
     ///
-    /// A [`Generation`] already holds only valid and distinct individuals, so
+    /// A [`Generation`] already enforces validity and its [`Duplicates`] rule, so
     /// [`advance`](Population::advance) replaces the population with one without normalizing it
     /// again.
     ///
@@ -70,16 +110,26 @@ impl<I: Individual> Population<I> {
     /// Returns [`EmptyPopulation`] if `offspring` contains no valid individual.
     /// In that case, the population is left unchanged and `offspring` is left empty.
     pub fn replace(&mut self, offspring: &mut Vec<I>) -> Result<(), EmptyPopulation> {
-        normalize(offspring, self.objective)?;
+        normalize(offspring, self.objective, self.duplicates)?;
         std::mem::swap(&mut self.individuals, offspring);
         self.stats = OnceLock::new();
         Ok(())
     }
 
+    /// Creates an empty next generation of this population, which holds at most `size`
+    /// individuals under this population's [`Duplicates`] rule.
+    pub fn next_generation(&self, size: usize) -> Generation<I> {
+        Generation::new(size, self.duplicates)
+    }
+
     /// Replaces the individuals of the population with those of `generation`, which it leaves
     /// empty for the generation after.
     ///
-    /// The individuals are sorted as in [`Population::new`].
+    /// The individuals are sorted under this population's objective. A generation created by
+    /// [`next_generation`](Self::next_generation) already holds them under this population's
+    /// [`Duplicates`] rule. If this population denies duplicates but `generation` allows them,
+    /// as a generation of another population can, only the best evaluated copy of each genome
+    /// is kept.
     ///
     /// # Errors
     /// Returns [`EmptyPopulation`] if `generation` is empty. In that case, the
@@ -90,6 +140,9 @@ impl<I: Individual> Population<I> {
         }
         generation.move_into(&mut self.individuals);
         sort(&mut self.individuals, self.objective);
+        if self.duplicates == Duplicates::Deny && generation.duplicates() == Duplicates::Allow {
+            remove_duplicates(&mut self.individuals);
+        }
         self.stats = OnceLock::new();
         Ok(())
     }
@@ -98,6 +151,12 @@ impl<I: Individual> Population<I> {
     #[inline]
     pub fn objective(&self) -> Objective {
         self.objective
+    }
+
+    /// Returns whether equal genomes may occupy separate places in this population.
+    #[inline]
+    pub fn duplicates(&self) -> Duplicates {
+        self.duplicates
     }
 
     /// Summarizes the scores of the population in their original units.
@@ -160,10 +219,13 @@ impl<I: Individual> From<Population<I>> for Vec<I> {
 fn normalize<I: Individual>(
     individuals: &mut Vec<I>,
     objective: Objective,
+    duplicates: Duplicates,
 ) -> Result<(), EmptyPopulation> {
     individuals.retain(Individual::is_valid);
     sort(individuals, objective);
-    remove_duplicates(individuals);
+    if duplicates == Duplicates::Deny {
+        remove_duplicates(individuals);
+    }
     if individuals.is_empty() {
         Err(EmptyPopulation)
     } else {

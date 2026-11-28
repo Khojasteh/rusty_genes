@@ -155,9 +155,9 @@ impl<S, V> Reproduction<S, V> {
     /// the [generation](RunState::generation) of `state`.
     /// `next` may already hold elites. As many candidates are bred as it lacks individuals to its
     /// [size](Generation::size), and the survival policy chooses the rest of the next
-    /// generation from the population and the candidates. A generation holds only valid and
-    /// distinct individuals, so `next` stays smaller than its size when the policy finds no more
-    /// of them, such as when the problem has fewer solutions than the size.
+    /// generation from the population and the candidates. A generation holds only valid
+    /// individuals and applies its [`Duplicates`] rule, so `next` stays smaller than its size
+    /// when the policy finds no more eligible survivors.
     ///
     /// The candidates are bred in parallel, each with its own generator of [`Rng::split`], and
     /// the survival policy receives them in the order of those generators, with a generator of

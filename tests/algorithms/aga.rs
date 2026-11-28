@@ -109,7 +109,7 @@ fn breed(objective: Objective, scores: &[f64], rates: [f64; 5], count: usize) ->
         .and_then(|algorithm| algorithm.with_minimum_mutation_rate(minimum_mutation))
         .unwrap()
         .with_selector(ElitistSelection::new(0.0).unwrap());
-    let mut next = Generation::new(count);
+    let mut next = Generation::new(count, Duplicates::Deny);
     algorithm
         .generate_offspring(
             &RunState::new(population),

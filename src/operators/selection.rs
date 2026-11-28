@@ -130,8 +130,7 @@ pub trait Sampler<'a, I: Individual>: Sync {
     /// The other individuals are selected with the probabilities that
     /// [`select`](Sampler::select) gives them, in proportion, as if selecting until another
     /// individual is selected. If `select` gives none of them a chance, they are equally likely.
-    /// The individuals of a population are distinct, so the selected individual differs from the
-    /// excluded one. For populations of at least two individuals, an out-of-bounds `excluded`
+    /// Under [`Duplicates::Deny`], the selected genome also differs from the excluded one. For populations of at least two individuals, an out-of-bounds `excluded`
     /// leaves the selection unrestricted, as in `select`.
     ///
     /// Built-in samplers override this method to sample that conditional distribution. The
