@@ -3,6 +3,8 @@ use rayon::prelude::*;
 
 /// The problem-specific representation, operators, and scoring rule used by an algorithm.
 ///
+/// Implement this trait when the problem needs custom individuals, model state, or evaluation.
+/// For a simple hashable genome, [`GenomeModel`] can instead compose the operations from closures.
 /// The model describes how to combine (crossover), vary (mutation), refine (local search), repair,
 /// and evaluate solutions. The algorithm decides when to apply these operations, for example
 /// through [`Reproduction`].
@@ -168,23 +170,22 @@ pub(crate) fn evaluate_individually<I: Send>(
 /// ```
 /// use rusty_genes::*;
 ///
-/// // Genomes paired with their scores, which are not evaluated yet.
-/// let mut individuals = [(3, f64::NAN), (4, f64::NAN)];
+/// let mut individuals = [ScoredGenome::new(3), ScoredGenome::new(4)];
 /// let mut batch = Batch::new(&mut individuals);
 /// // Read the whole batch, such as to build one request to a service.
-/// let request = batch.iter().map(|&(genome, _)| genome).collect::<Vec<i32>>();
+/// let request = batch.iter().map(|individual| *individual.genome()).collect::<Vec<i32>>();
 /// // Write each result in the position of its individual.
 /// for (individual, result) in batch.iter_mut().zip(request) {
-///     individual.1 = f64::from(result * result);
+///     individual.set_score(f64::from(result * result));
 /// }
-/// assert_eq!(individuals.map(|(_, score)| score), [9.0, 16.0]);
+/// assert_eq!(individuals.map(|individual| individual.score()), [9.0, 16.0]);
 /// ```
 ///
 /// A batch has no method that reorders it:
 /// ```compile_fail,E0599
 /// # use rusty_genes::*;
-/// fn sort(mut batch: Batch<'_, i32>) {
-///     batch.sort();
+/// fn sort(mut batch: Batch<'_, ScoredGenome<i32>>) {
+///     batch.sort_by_key(|individual| *individual.genome());
 /// }
 /// ```
 #[derive(Debug)]

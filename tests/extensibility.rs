@@ -1,61 +1,11 @@
 use rusty_genes::*;
 use std::cell::Cell;
-use std::hash::{Hash, Hasher};
 use std::sync::{
     Arc, Mutex,
     atomic::{AtomicUsize, Ordering},
 };
 
-/// A genome with its cached score. Equality and hashing use only the genome.
-#[derive(Debug, Clone)]
-struct Scored<G> {
-    genome: G,
-    score: f64,
-}
-
-impl<G> Scored<G> {
-    /// Wraps a genome that has not been evaluated.
-    fn new(genome: G) -> Self {
-        Self {
-            genome,
-            score: f64::NAN,
-        }
-    }
-
-    fn genome(&self) -> &G {
-        &self.genome
-    }
-
-    /// Invalidates the cached score, then borrows the genome for modification.
-    fn genome_mut(&mut self) -> &mut G {
-        self.score = f64::NAN;
-        &mut self.genome
-    }
-
-    fn set_score(&mut self, score: f64) {
-        self.score = score;
-    }
-}
-
-impl<G: PartialEq> PartialEq for Scored<G> {
-    fn eq(&self, other: &Self) -> bool {
-        self.genome == other.genome
-    }
-}
-
-impl<G: Hash> Hash for Scored<G> {
-    fn hash<H: Hasher>(&self, state: &mut H) {
-        self.genome.hash(state);
-    }
-}
-
-impl<G: Clone + PartialEq + Hash + Send + Sync> Individual for Scored<G> {
-    fn score(&self) -> f64 {
-        self.score
-    }
-}
-
-type Number = Scored<i32>;
+type Number = ScoredGenome<i32>;
 
 fn evaluated(value: i32) -> Number {
     let mut individual = Number::new(value);
@@ -353,7 +303,7 @@ struct Initialized {
     evaluations: AtomicUsize,
 }
 
-type Seed = Scored<(usize, i32, u64)>;
+type Seed = ScoredGenome<(usize, i32, u64)>;
 
 impl EvolutionModel for Initialized {
     type Individual = Seed;

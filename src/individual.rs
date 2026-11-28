@@ -11,12 +11,12 @@ use std::hash::{Hash, Hasher};
 /// It should compare only the solution itself, excluding a cached score, so that re-evaluated
 /// copies of a solution are recognized as duplicates.
 ///
-/// [`Hash`] must agree with equality: equal individuals must have equal hashes, so the hash
-/// covers the same solution data and excludes a cached score. A population compares only
-/// individuals with equal hashes, which takes `O(n log n)` time for `n` individuals when few
-/// hashes are equal. `f64` has no [`Hash`]; hash floating-point genes with [`hash_f64`] or
-/// [`hash_f64_slice`]. A constant hash is valid when a solution cannot be hashed, but then every
-/// pair of individuals is compared, which takes quadratic time.
+/// [`Hash`] must agree with equality: equal individuals must have equal hashes. Hash the same
+/// solution data you compare and exclude the cached score. Good hashes reduce the number of
+/// equality comparisons during deduplication; a constant hash is legal but can make it expensive.
+/// `f64` does not implement [`Hash`]; use [`hash_f64`] or [`hash_f64_slice`] for floating-point
+/// genes. For ordinary hashable genomes, [`ScoredGenome`](crate::ScoredGenome) handles identity
+/// and score storage.
 ///
 /// # Example
 /// A knapsack packing whose score is the value of the packed items. A packing that exceeds the
@@ -93,6 +93,11 @@ pub trait Individual: Clone + PartialEq + Hash + Send + Sync {
     ///
     /// Implementations of this trait may override this method with a more specific definition of
     /// validity, but an individual whose score is not finite must never be reported as valid.
+    ///
+    /// The library may check the validity of an individual more than once, such as when a
+    /// survival policy compares a candidate and then adds it to the next generation. An override
+    /// should therefore read a validity that evaluation determined and cached, as it cached the
+    /// score, rather than check the constraints of the solution on every call.
     #[inline]
     fn is_valid(&self) -> bool {
         self.score().is_finite()
@@ -166,9 +171,9 @@ pub fn hash_f64<H: Hasher>(value: f64, state: &mut H) {
 /// Feeds a slice of `f64` into `state` consistently with `==`, for implementing [`Hash`] on
 /// an [`Individual`] whose genome is a vector of floating-point genes.
 ///
-/// Like the [`Hash`] implementation of slices, it includes the length, so consecutive slices
-/// hash differently when their elements are split differently between them. Each element is
-/// hashed as by [`hash_f64`].
+/// Like the [`Hash`] implementation of slices, it includes the length to distinguish differently
+/// sized slices in the input to the hasher. Each element is hashed as by [`hash_f64`].
+/// Equal slices hash equally; different slices can still collide.
 ///
 /// # Example
 /// A genome of real-valued weights, scored by their sum. Equal genomes, including those that

@@ -99,3 +99,5 @@ struct ReadmeDoctests;
 pub(crate) fn interpolate_usize(min: usize, max: usize, ratio: f64) -> usize {
     (min as f64 + (max - min) as f64 * ratio) as usize
 }
+mod genome;
+pub use genome::*;
