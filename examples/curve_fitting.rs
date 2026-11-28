@@ -24,37 +24,49 @@
 //
 //     cargo run --release --example curve_fitting -- --points 10000 --population 500
 
+// Reading the command line and printing the result are not part of RustyGenes, so the examples
+// share them in these modules.
+#[path = "support/report.rs"]
+mod report;
+#[path = "support/search_options.rs"]
+mod search_options;
+
+use report::Report;
 use rusty_genes::*;
+use search_options::{ProblemOption, SearchOptions};
 use std::{
     hash::{Hash, Hasher},
+    num::NonZeroUsize,
     ops::RangeInclusive,
-    time::Duration,
 };
 
 /// The number of parameters of the curve: its amplitude, decay, frequency, and phase.
 const PARAMETER_COUNT: usize = 4;
 
 /// The names of the parameters, for the output.
-const PARAMETER_NAMES: [&str; PARAMETER_COUNT] = ["amplitude", "decay", "frequency", "phase"];
+const PARAMETER_NAMES: [&str; PARAMETER_COUNT] = ["Amplitude", "Decay", "Frequency", "Phase"];
 
 /// The parameters that generate the measurements, which the fitted parameters are compared with.
 const TRUE_PARAMETERS: [f64; PARAMETER_COUNT] = [3.0, 0.3, 2.0, 0.5];
 
 /// Builds noisy measurements, searches for a fit, and compares it with the generating curve.
 fn main() -> Result<(), EvolutionError> {
-    let Some(Options {
-        point_count,
-        population_size,
-        generation_limit,
-        stagnation_limit,
-        time_limit,
-        seed,
-    }) = Options::parse()
+    // The values here are defaults; run the example with --help to list the options.
+    let mut point_count = NonZeroUsize::new(60).unwrap();
+    let Some(search) = SearchOptions::new()
+        .with_population_size(100)
+        .with_generations(1000)
+        .with_stagnation(200)
+        .parse(&mut [ProblemOption::new(
+            "--points",
+            "The number of measurements to fit",
+            &mut point_count,
+        )])
     else {
         return Ok(());
     };
 
-    let measurements = sample_measurements(point_count);
+    let measurements = sample_measurements(point_count.get());
     // The four intervals constrain the parameters that random creation and breeding may use.
     let bounds: ParameterRanges = [0.0..=5.0, 0.0..=1.0, 0.5..=4.0, -3.2..=3.2];
     // Mutation changes one parameter at a time, within the bounds of that parameter alone.
@@ -69,60 +81,56 @@ fn main() -> Result<(), EvolutionError> {
     };
     // Score the generating parameters as a reference; noise means their RMSE need not be zero.
     let mut generating_fit = Fit::from(TRUE_PARAMETERS);
-    model.evaluate(&mut generating_fit, &mut Rng::from_seed(seed))?;
+    model.evaluate(&mut generating_fit, &mut Rng::from_seed(search.seed))?;
 
     // Diversity describes how spread out the candidate fits are. When they crowd together,
     // this algorithm switches to mutation to explore; once they spread out again, it resumes
     // crossover. The separate thresholds prevent a small fluctuation from switching it back.
     // Its default binary tournaments pick the better of two random candidates as a parent.
     let mut evolution = DiversityGuidedGeneticAlgorithm::new(model)
-        .with_population_size(population_size)?
+        .with_population_size(search.population_size)?
         .into_evolution()
-        .with_seed(seed)
+        .with_seed(search.seed)
         .with_progress(|state| {
-            if state.generation() % 100 == 0 {
-                println!(
-                    "Generation {:4}: smallest error {:.4}",
-                    state.generation(),
-                    state.fittest_so_far().score()
-                );
-            }
+            let error = state.fittest_so_far().score();
+            report::progress(state, "smallest error", format_args!("{error:.4}"));
         });
 
-    // An exact fit is not expected for noisy data. Stagnation counts generations since the
-    // best error of the entire run last decreased. This limits effort without improvement,
-    // without proving that the best fit has been found. Also cap generations, and optionally time.
-    // Time is checked between generations, so a generation can run past the budget.
-    evolution.set_generation_limit(Some(generation_limit));
-    evolution.set_stagnation_limit(Some(stagnation_limit));
-    evolution.set_time_limit(time_limit);
-    // `run_with` samples starting parameters inside the model's bounds and evaluates them as
-    // generation zero. The callback reports progress, and the limits decide whether another
-    // generation may be bred.
+    // The run stops at the first limit it reaches: the number of generations, the number of
+    // generations without improvement, or the time, if one is given. Time is checked between
+    // generations, so a run can exceed its time limit.
+    // An exact fit is not expected for noisy data, so the limits alone end the run. Stopping
+    // when the best error of the entire run has not decreased for a while does not prove that
+    // the best fit has been found.
+    evolution.set_generation_limit(Some(search.generations));
+    evolution.set_stagnation_limit(search.stagnation);
+    evolution.set_time_limit(search.time);
+
+    // Initialization uses the model's bounds, so creation and variation share one search space.
     let outcome = evolution.run_with(|model, _, rng| Ok(Fit::new_random(&model.bounds, rng)))?;
 
     // Report the best fit from any generation. Compare errors as well as parameters, since
     // fitting the noisy measurements does not require recovering the generating values exactly.
-    let state = outcome.state();
-    let best = state.fittest_so_far();
-    println!("Smallest error: {:.4}", best.score());
-    println!(
-        "Error of the generating parameters: {:.4}",
-        generating_fit.score()
+    let best = outcome.state().fittest_so_far();
+    let mut report = Report::new().section("Best fit").row(
+        "Error",
+        format_args!(
+            "{:.4} (generating parameters: {:.4})",
+            best.score(),
+            generating_fit.score()
+        ),
     );
-    for ((name, fitted), actual) in PARAMETER_NAMES
+    for ((name, fitted), generating) in PARAMETER_NAMES
         .iter()
         .zip(best.parameters)
         .zip(TRUE_PARAMETERS)
     {
-        println!("{name:>9}: {fitted:7.4} (generated with {actual})");
+        report = report.row(
+            name,
+            format_args!("{fitted:.4} (generated with {generating})"),
+        );
     }
-    println!(
-        "{} generations in {:.3} seconds ({})",
-        state.generation(),
-        state.elapsed().as_secs_f64(),
-        outcome.reason()
-    );
+    report.run(&outcome).print();
     Ok(())
 }
 
@@ -277,78 +285,4 @@ fn sample_measurements(point_count: usize) -> Vec<(f64, f64)> {
             (x, curve(&TRUE_PARAMETERS, x) + noise)
         })
         .collect()
-}
-
-/// Dataset size and search budget supplied on the command line.
-struct Options {
-    point_count: usize,
-    population_size: usize,
-    generation_limit: usize,
-    stagnation_limit: usize,
-    time_limit: Option<Duration>,
-    seed: u64,
-}
-
-impl Options {
-    /// Reads overrides for the defaults, or returns None after printing --help.
-    fn parse() -> Option<Self> {
-        let mut options = Self {
-            point_count: 60,
-            population_size: 100,
-            generation_limit: 2000,
-            stagnation_limit: 100,
-            time_limit: None,
-            seed: 42,
-        };
-        let mut args = std::env::args().skip(1);
-        while let Some(option) = args.next() {
-            match option.as_str() {
-                "--points" => options.point_count = option_value(&option, args.next()),
-                "--population" => options.population_size = option_value(&option, args.next()),
-                "--generations" => options.generation_limit = option_value(&option, args.next()),
-                "--stagnation" => options.stagnation_limit = option_value(&option, args.next()),
-                "--time" => options.time_limit = Some(seconds_value(&option, args.next())),
-                "--seed" => options.seed = option_value(&option, args.next()),
-                "--help" => {
-                    println!("{USAGE}");
-                    return None;
-                }
-                _ => exit_with_usage(&format!("unknown option {option}")),
-            }
-        }
-        if options.point_count == 0 {
-            exit_with_usage("there must be at least one measurement");
-        }
-        Some(options)
-    }
-}
-
-/// The usage of the example's options.
-const USAGE: &str = "Options:
-  --points <N>       The number of measurements to fit [default: 60]
-  --population <N>   The number of individuals in a generation [default: 100]
-  --generations <N>  The most generations to run [default: 2000]
-  --stagnation <N>   The generations without improvement that stop the run [default: 100]
-  --time <SECONDS>   The most seconds to run, which makes the result depend on the machine
-                     [default: no limit]
-  --seed <N>         The seed of the random number generator [default: 42]";
-
-/// Parses an option value, reporting usage and exiting with status 2 if it is missing or invalid.
-fn option_value<T: std::str::FromStr>(option: &str, value: Option<String>) -> T {
-    value
-        .and_then(|value| value.parse().ok())
-        .unwrap_or_else(|| exit_with_usage(&format!("{option} needs a valid value")))
-}
-
-/// Parses a number of seconds, reporting usage and exiting with status 2 if it is missing or is
-/// not a valid duration.
-fn seconds_value(option: &str, value: Option<String>) -> Duration {
-    Duration::try_from_secs_f64(option_value(option, value))
-        .unwrap_or_else(|_| exit_with_usage(&format!("{option} needs a valid number of seconds")))
-}
-
-/// Reports an input error with the available options, then exits with status 2.
-fn exit_with_usage(error: &str) -> ! {
-    eprintln!("{error}\n\n{USAGE}");
-    std::process::exit(2)
 }
