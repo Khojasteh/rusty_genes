@@ -29,7 +29,7 @@ use super::*;
 /// offspring by a [`Reproduction`], which selects parents by the mechanism `S` and chooses
 /// survivors by the policy `V`; [`with_selector`](AdaptiveGeneticAlgorithm::with_selector) and
 /// [`with_survival`](AdaptiveGeneticAlgorithm::with_survival) replace them. Stopping belongs to
-/// the model's goal and the progress callback supplied to [`Evolution`].
+/// the model's goal and to the limits and progress callback of the [`Evolution`].
 ///
 /// The algorithm operates on an [`EvolutionModel`], which defines the problem-specific
 /// components such as the crossover and mutation operators, and the score function.
@@ -49,11 +49,11 @@ use super::*;
 ///
 /// let mut evolution = AdaptiveGeneticAlgorithm::new(OneMaxEvolutionModel)
 ///     .with_selector(TournamentSelection::new(4)?)
-///     .into_evolution();
+///     .into_evolution()
+///     .with_generation_limit(200);
 ///
-/// let limits = Limits::new().generations(200);
 /// let solution = evolution
-///     .run(&ONE_MAX_LENGTH, |state| limits.check(state))?
+///     .run(&ONE_MAX_LENGTH)?
 ///     .into_fittest_so_far();
 ///
 /// println!("Best score: {} of {}", solution.score(), ONE_MAX_LENGTH);

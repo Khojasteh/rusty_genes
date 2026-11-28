@@ -87,8 +87,9 @@ The algorithm decides when to apply these operations and which solutions survive
 By default, a candidate competes with its fitter parent; a valid candidate that is at least as
 fit can survive. **Elitism** also reserves places for copies of the best current individuals.
 
-`Evolution` runs this loop. A progress callback sees its `RunState`, and the returned `Outcome`
-holds the final state, the best individual from any generation, and the stopping reason.
+`Evolution` runs this loop. An optional progress callback sees its `RunState`, and the
+returned `Outcome` holds the final state, the best individual from any generation, and the
+stopping reason.
 
 ## Use it in your project
 
@@ -187,11 +188,10 @@ impl EvolutionModel for Sorting {
 fn main() -> Result<(), EvolutionError> {
     let mut evolution = GeneticAlgorithm::new(Sorting)
         .into_evolution()
-        .with_seed(42);
-
-    // Stop after 100 generations, or sooner if the model reaches its zero-error goal.
-    let limits = Limits::new().generations(100);
-    let outcome = evolution.run(&20, |state| limits.check(state))?;
+        .with_seed(42)
+        // Stop after 100 generations, or sooner if the model reaches its zero-error goal.
+        .with_generation_limit(100);
+    let outcome = evolution.run(&20)?;
 
     println!("Stopped: {}", outcome.reason());
     let solution = outcome.into_fittest_so_far();
@@ -214,7 +214,8 @@ When adapting this to your problem:
 
 ## Stopping and reproducibility
 
-`Limits` can combine a generation limit, a stagnation limit, and a time limit. **Stagnation**
+An `Evolution` can combine a generation limit, a stagnation limit, and a time limit, set by
+`with_generation_limit`, `with_stagnation_limit`, and `with_time_limit`. **Stagnation**
 counts generations since the best score of the entire run last improved. Generation zero is
 the initial population; a limit of 100 allows up to 100 generations to be bred after it.
 

@@ -1,6 +1,6 @@
 mod support;
 use rusty_genes::*;
-use std::{ops::ControlFlow, sync::Mutex};
+use std::{cell::RefCell, ops::ControlFlow, sync::Mutex, time::Duration};
 use support::*;
 
 fn evolution(objective: Objective, goal: Option<f64>) -> Evolution<GeneticAlgorithm<WeightedBits>> {
@@ -37,14 +37,13 @@ fn goals_stop_at_equality_or_beyond_in_both_directions() {
         (Objective::Minimize, true, 0.0, 0.0),
         (Objective::Minimize, true, 1.0, 0.0),
     ] {
-        let mut evolution = evolution(objective, Some(goal));
+        let evolution = evolution(objective, Some(goal));
         let mut observed = Vec::new();
         let initial = evolution.algorithm().model().individual(&[initial]);
         let outcome = evolution
-            .evolve_population(vec![initial], |s| {
-                observed.push(s.population().fittest().score());
-                Limits::new().generations(20).check(s)
-            })
+            .with_generation_limit(20)
+            .with_progress(|s| observed.push(s.population().fittest().score()))
+            .evolve_population(vec![initial])
             .unwrap();
         assert_eq!(outcome.reason(), &StopReason::GoalReached);
         assert_eq!(outcome.state().fittest_so_far().score(), expected);
@@ -63,13 +62,11 @@ fn an_initial_goal_is_reported_without_breeding() {
         (Objective::Minimize, false, 0.0),
         (Objective::Minimize, false, 1.0),
     ] {
-        let mut evolution = evolution(objective, Some(goal));
         let mut observations = 0;
-        let outcome = evolution
-            .evolve_population(vec![BitGenome::from(vec![initial])], |s| {
-                observations += 1;
-                Limits::new().generations(3).check(s)
-            })
+        let outcome = evolution(objective, Some(goal))
+            .with_generation_limit(3)
+            .with_progress(|_| observations += 1)
+            .evolve_population(vec![BitGenome::from(vec![initial])])
             .unwrap();
         assert_eq!(outcome.reason(), &StopReason::GoalReached);
         assert_eq!(outcome.state().generation(), 0);
@@ -79,12 +76,11 @@ fn an_initial_goal_is_reported_without_breeding() {
 }
 
 #[test]
-fn callbacks_can_stop_runs_without_a_reachable_goal() {
+fn limits_stop_runs_without_a_reachable_goal() {
     for goal in [None, Some(100.0)] {
         let outcome = evolution(Objective::Maximize, goal)
-            .evolve_population(vec![BitGenome::from(vec![false])], |s| {
-                Limits::new().generations(3).check(s)
-            })
+            .with_generation_limit(3)
+            .evolve_population(vec![BitGenome::from(vec![false])])
             .unwrap();
         assert_eq!(outcome.reason(), &StopReason::GenerationLimit);
         assert_eq!(outcome.state().generation(), 3);
@@ -93,16 +89,101 @@ fn callbacks_can_stop_runs_without_a_reachable_goal() {
 }
 
 #[test]
+fn each_limit_has_its_own_setter() {
+    let evolution = evolution(Objective::Maximize, None);
+    assert_eq!(evolution.generation_limit(), None);
+    assert_eq!(evolution.stagnation_limit(), None);
+    assert_eq!(evolution.time_limit(), None);
+
+    let mut evolution = evolution
+        .with_generation_limit(5)
+        .with_stagnation_limit(2)
+        .with_time_limit(Duration::from_secs(60));
+    assert_eq!(evolution.generation_limit(), Some(5));
+    assert_eq!(evolution.stagnation_limit(), Some(2));
+    assert_eq!(evolution.time_limit(), Some(Duration::from_secs(60)));
+    // The single bit is set by the first generation and cannot improve afterwards.
+    let outcome = evolution
+        .evolve_population(vec![BitGenome::from(vec![false])])
+        .unwrap();
+    assert_eq!(outcome.reason(), &StopReason::StagnationLimit);
+    assert_eq!(outcome.state().generation(), 3);
+
+    evolution.set_stagnation_limit(None);
+    evolution.set_time_limit(Some(Duration::ZERO));
+    let outcome = evolution
+        .evolve_population(vec![BitGenome::from(vec![false])])
+        .unwrap();
+    assert_eq!(outcome.reason(), &StopReason::TimeLimit);
+    assert_eq!(outcome.state().generation(), 0);
+
+    evolution.set_time_limit(None);
+    evolution.set_generation_limit(Some(4));
+    let outcome = evolution
+        .evolve_population(vec![BitGenome::from(vec![false])])
+        .unwrap();
+    assert_eq!(outcome.reason(), &StopReason::GenerationLimit);
+    assert_eq!(outcome.state().generation(), 4);
+    assert_eq!(evolution.stagnation_limit(), None);
+    assert_eq!(evolution.time_limit(), None);
+}
+
+#[test]
+fn the_progress_callback_observes_a_generation_before_its_limits_are_checked() {
+    let mut observed = Vec::new();
+    let outcome = evolution(Objective::Maximize, None)
+        .with_generation_limit(3)
+        .with_progress(|s| observed.push(s.generation()))
+        .evolve_population(vec![BitGenome::from(vec![false])])
+        .unwrap();
+    assert_eq!(outcome.reason(), &StopReason::GenerationLimit);
+    // The callback also observes the generation at which the limit stops the run.
+    assert_eq!(observed, [0, 1, 2, 3]);
+
+    // When both stop the same generation, the callback's reason takes precedence.
+    let outcome = evolution(Objective::Maximize, None)
+        .with_generation_limit(0)
+        .with_progress(|_| ControlFlow::Break(StopReason::Interrupted))
+        .evolve_population(vec![BitGenome::from(vec![false])])
+        .unwrap();
+    assert_eq!(outcome.reason(), &StopReason::Interrupted);
+}
+
+#[test]
+fn the_time_limit_counts_time_spent_in_the_progress_callback() {
+    let budget = Duration::from_millis(150);
+    let pool = rayon::ThreadPoolBuilder::new()
+        .num_threads(1)
+        .build()
+        .unwrap();
+    let outcome = pool.install(|| {
+        evolution(Objective::Maximize, None)
+            .with_time_limit(budget)
+            .with_progress(|state| {
+                if state.generation() == 0 {
+                    std::thread::sleep(budget);
+                }
+            })
+            .evolve_population(vec![BitGenome::from(vec![false])])
+            .unwrap()
+    });
+
+    assert_eq!(outcome.reason(), &StopReason::TimeLimit);
+    assert_eq!(outcome.state().generation(), 0);
+}
+
+#[test]
 fn a_run_stops_with_the_reason_its_callback_gives() {
     for reason in [StopReason::Interrupted, StopReason::Custom("enough".into())] {
         let outcome = evolution(Objective::Maximize, None)
-            .evolve_population(vec![BitGenome::from(vec![false])], |s| {
+            .with_progress(|s| {
                 if s.generation() < 2 {
                     ControlFlow::Continue(())
                 } else {
                     ControlFlow::Break(reason.clone())
                 }
             })
+            .evolve_population(vec![BitGenome::from(vec![false])])
             .unwrap();
         assert_eq!(outcome.reason(), &reason);
         assert_eq!(outcome.state().generation(), 2);
@@ -113,9 +194,8 @@ fn a_run_stops_with_the_reason_its_callback_gives() {
 #[should_panic(expected = "the goal score of the model must be finite, but is NaN")]
 fn a_non_finite_goal_score_panics_before_progress() {
     let _ = evolution(Objective::Maximize, Some(f64::NAN))
-        .evolve_population(vec![BitGenome::from(vec![false])], |_| {
-            panic!("invalid goal reached progress")
-        });
+        .with_progress(|_| -> ControlFlow<StopReason> { panic!("invalid goal reached progress") })
+        .evolve_population(vec![BitGenome::from(vec![false])]);
 }
 
 #[test]
@@ -147,12 +227,11 @@ fn each_run_takes_its_goal_from_its_own_initial_population() {
     );
     let mut evolution = genetic_algorithm(model, 1, 0.0)
         .into_evolution()
-        .with_seed(0);
+        .with_seed(0)
+        .with_generation_limit(3);
     for genes in [vec![true, false], vec![false, false]] {
         evolution
-            .evolve_population(vec![BitGenome::from(genes)], |s| {
-                Limits::new().generations(3).check(s)
-            })
+            .evolve_population(vec![BitGenome::from(genes)])
             .unwrap();
     }
     assert_eq!(
@@ -169,22 +248,17 @@ fn all_entry_points_and_both_algorithms_stop_at_the_goal() {
         assert_eq!(outcome.into_fittest_so_far().genes, genes);
     }
 
-    let mut ga = evolution(Objective::Maximize, Some(6.0));
-    let mut generations = Vec::new();
-    let outcome = ga.run(&vec![false], |s| {
-        generations.push(s.generation());
-        Limits::new().generations(20).check(s)
-    });
+    // The callback records into a shared cell, so that the record can be read between runs.
+    let generations = RefCell::new(Vec::new());
+    let mut ga = evolution(Objective::Maximize, Some(6.0))
+        .with_generation_limit(20)
+        .with_progress(|s| generations.borrow_mut().push(s.generation()));
+    let outcome = ga.run(&vec![false]);
     assert_goal_reached(outcome.unwrap(), vec![true]);
-    assert_eq!(generations, vec![0]);
-    generations.clear();
-    let outcome = ga.evolve_individual(BitGenome::from(vec![false]), |s| {
-        generations.push(s.generation());
-        Limits::new().generations(20).check(s)
-    });
+    assert_eq!(generations.take(), vec![0]);
+    let outcome = ga.evolve_individual(BitGenome::from(vec![false]));
     assert_goal_reached(outcome.unwrap(), vec![true]);
-    assert_eq!(generations, vec![0]);
-    generations.clear();
+    assert_eq!(generations.take(), vec![0]);
     let mut model = WeightedBits::new(vec![6.0], Objective::Minimize);
     model.goal = Some(0.0);
     let mut aga = AdaptiveGeneticAlgorithm::new(model)
@@ -194,13 +268,12 @@ fn all_entry_points_and_both_algorithms_stop_at_the_goal() {
         .unwrap()
         .with_minimum_mutation_rate(1.0)
         .unwrap()
-        .into_evolution();
-    let outcome = aga.run(&vec![true], |s| {
-        generations.push(s.generation());
-        Limits::new().generations(20).check(s)
-    });
+        .into_evolution()
+        .with_generation_limit(20)
+        .with_progress(|s| generations.borrow_mut().push(s.generation()));
+    let outcome = aga.run(&vec![true]);
     assert_goal_reached(outcome.unwrap(), vec![false]);
-    assert_eq!(generations, vec![0]);
+    assert_eq!(generations.take(), vec![0]);
 }
 
 #[test]
@@ -208,27 +281,24 @@ fn every_run_entry_preserves_the_best_genome_across_worse_generations() {
     for (objective, initial) in [(Objective::Maximize, true), (Objective::Minimize, false)] {
         let algorithm = genetic_algorithm(WeightedBits::new(vec![1.0], objective), 1, 0.0)
             .with_survival(Generational);
-        let mut evolution = algorithm.into_evolution().with_seed(0);
-        let limits = Limits::new().generations(3);
         // Flipping the single bit with generational survival alternately loses and regains
         // the best solution. After three generations the current solution is worse.
-        let mut last_genome = Vec::new();
-        let best = evolution
-            .run(&vec![initial], |s| {
-                last_genome = s.population().fittest().genes.clone();
-                limits.check(s)
-            })
-            .unwrap()
-            .into_fittest_so_far();
+        let last_genome = RefCell::new(Vec::new());
+        let mut evolution = algorithm
+            .into_evolution()
+            .with_seed(0)
+            .with_generation_limit(3)
+            .with_progress(|s| *last_genome.borrow_mut() = s.population().fittest().genes.clone());
+        let best = evolution.run(&vec![initial]).unwrap().into_fittest_so_far();
         assert_eq!(best.genes, vec![initial]);
-        assert_eq!(last_genome, vec![!initial]);
+        assert_eq!(*last_genome.borrow(), vec![!initial]);
         let best = evolution
-            .evolve_individual(BitGenome::from(vec![initial]), |s| limits.check(s))
+            .evolve_individual(BitGenome::from(vec![initial]))
             .unwrap()
             .into_fittest_so_far();
         assert_eq!(best.genes, vec![initial]);
         let outcome = evolution
-            .evolve_population(vec![BitGenome::from(vec![initial])], |s| limits.check(s))
+            .evolve_population(vec![BitGenome::from(vec![initial])])
             .unwrap();
         let state = outcome.state();
         assert_eq!(state.population().fittest().genes, vec![!initial]);
@@ -245,7 +315,8 @@ fn seeded_runs_are_independent_of_thread_count() {
             .with_population_size(20)
             .unwrap()
             .into_evolution()
-            .with_seed(seed);
+            .with_seed(seed)
+            .with_generation_limit(4);
         rayon::ThreadPoolBuilder::new()
             .num_threads(threads)
             .build()
@@ -256,7 +327,6 @@ fn seeded_runs_are_independent_of_thread_count() {
                         (0..16)
                             .map(|i| BitGenome::from((0..16).map(|j| i == j).collect::<Vec<_>>()))
                             .collect(),
-                        |s| Limits::new().generations(4).check(s),
                     )
                     .unwrap()
                     .into_state()
@@ -317,14 +387,15 @@ impl DiversityModel for Strengthening {
 /// Asserts that two seeded runs of `algorithm` from the same individual mutate its starting
 /// copies at the strength of a new run, and end with the same population.
 fn assert_runs_start_afresh<A: EvolutionAlgorithm<Model = Strengthening>>(algorithm: A) {
-    let mut evolution = algorithm.into_evolution().with_seed(7);
+    let mut evolution = algorithm
+        .into_evolution()
+        .with_seed(7)
+        .with_generation_limit(3);
     let copies = evolution.algorithm().population_size() - 1;
     let mut populations = Vec::new();
     for _ in 0..2 {
         let outcome = evolution
-            .evolve_individual(BitGenome::from(vec![false; 8]), |s| {
-                Limits::new().generations(3).check(s)
-            })
+            .evolve_individual(BitGenome::from(vec![false; 8]))
             .unwrap();
         let strengths =
             std::mem::take(&mut *evolution.algorithm().model().strengths.lock().unwrap());

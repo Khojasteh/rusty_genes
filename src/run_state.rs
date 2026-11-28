@@ -1,11 +1,11 @@
 use super::*;
 use std::time::{Duration, Instant};
 
-/// The state of a run: the current population and the history of the generations before it.
+/// The current population, progress counters, elapsed time, and best solution seen in a run.
 ///
-/// An [`Evolution`] starts the state from the initial population, presents it to its progress
-/// callback and to its algorithm before breeding each generation, and returns it in the
-/// [`Outcome`] of the run.
+/// [`Evolution`] presents the state to its progress callback (unless the goal has been reached),
+/// its limits, and the algorithm before breeding the next generation. The final state is returned in
+/// [`Outcome`]. Earlier populations are not stored; use the callback to retain any history you need.
 pub struct RunState<I: Individual> {
     population: Population<I>,
     generation: usize,
@@ -66,7 +66,7 @@ impl<I: Individual> RunState<I> {
         } else {
             self.stagnation += 1;
         }
-        self.elapsed = self.started.elapsed();
+        self.elapsed = self.current_elapsed();
         Ok(())
     }
 
@@ -109,6 +109,10 @@ impl<I: Individual> RunState<I> {
     #[inline]
     pub fn elapsed(&self) -> Duration {
         self.elapsed
+    }
+
+    pub(crate) fn current_elapsed(&self) -> Duration {
+        self.started.elapsed()
     }
 
     /// Returns the population of the current generation while consuming the state.

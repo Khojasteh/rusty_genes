@@ -32,8 +32,8 @@ fn algorithms_and_runs_are_send() {
 #[test]
 fn a_single_candidate_can_evolve_in_every_algorithm() {
     let model = || WeightedBits::new(vec![1.0], Objective::Maximize);
-    let mut ga = genetic_algorithm(model(), 1, 0.0).into_evolution();
-    let mut aga = AdaptiveGeneticAlgorithm::new(model())
+    let ga = genetic_algorithm(model(), 1, 0.0).into_evolution();
+    let aga = AdaptiveGeneticAlgorithm::new(model())
         .with_population_size(1)
         .unwrap()
         .with_elitism_rate(0.0)
@@ -43,21 +43,23 @@ fn a_single_candidate_can_evolve_in_every_algorithm() {
         .into_evolution();
     // A single individual has no diversity, so the diversity-guided algorithm explores by
     // mutation.
-    let mut dgga = DiversityGuidedGeneticAlgorithm::new(model())
+    let dgga = DiversityGuidedGeneticAlgorithm::new(model())
         .with_population_size(1)
         .unwrap()
         .with_elitism_rate(0.0)
         .unwrap()
         .into_evolution();
-    let limits = Limits::new().generations(3);
     let ga_result = ga
-        .evolve_population(vec![BitGenome::from(vec![false])], |s| limits.check(s))
+        .with_generation_limit(3)
+        .evolve_population(vec![BitGenome::from(vec![false])])
         .unwrap();
     let aga_result = aga
-        .evolve_population(vec![BitGenome::from(vec![false])], |s| limits.check(s))
+        .with_generation_limit(3)
+        .evolve_population(vec![BitGenome::from(vec![false])])
         .unwrap();
     let dgga_result = dgga
-        .evolve_population(vec![BitGenome::from(vec![false])], |s| limits.check(s))
+        .with_generation_limit(3)
+        .evolve_population(vec![BitGenome::from(vec![false])])
         .unwrap();
     for outcome in [ga_result, aga_result, dgga_result] {
         let state = outcome.state();
@@ -157,11 +159,11 @@ fn boxed_selectors_and_survival_policies_breed_like_their_concrete_types() {
     fn run<A: EvolutionAlgorithm<Model = WeightedBits>>(algorithm: A) -> Vec<Vec<Vec<bool>>> {
         let mut generations = Vec::new();
         let genes = (0..12).map(|i| i % 2 == 0).collect::<Vec<_>>();
-        let limits = Limits::new().generations(5);
         algorithm
             .into_evolution()
             .with_seed(7)
-            .run(&genes, |state| {
+            .with_generation_limit(5)
+            .with_progress(|state| {
                 let mut genomes = state
                     .population()
                     .iter()
@@ -169,8 +171,8 @@ fn boxed_selectors_and_survival_policies_breed_like_their_concrete_types() {
                     .collect::<Vec<_>>();
                 genomes.sort();
                 generations.push(genomes);
-                limits.check(state)
             })
+            .run(&genes)
             .unwrap();
         assert_eq!(generations.len(), 6);
         generations
@@ -192,9 +194,7 @@ fn invalid_initial_genomes_are_rejected() {
     let mut evolution =
         GeneticAlgorithm::new(WeightedBits::new(vec![1.0], Objective::Maximize)).into_evolution();
     assert!(matches!(
-        evolution.evolve_population(vec![BitGenome::from(vec![])], |_| {
-            std::ops::ControlFlow::Continue(())
-        }),
+        evolution.evolve_population(vec![BitGenome::from(vec![])]),
         Err(EvolutionError::EmptyPopulation)
     ));
 }

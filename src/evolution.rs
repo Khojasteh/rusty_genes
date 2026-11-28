@@ -1,16 +1,32 @@
 use super::*;
 use rayon::prelude::*;
-use std::{ops::ControlFlow, time::Instant};
+use std::{
+    ops::ControlFlow,
+    time::{Duration, Instant},
+};
 
-/// Runs an algorithm from its initial population until a goal or progress callback stops it.
+/// Runs an algorithm from its initial population until its goal, a limit, or its progress
+/// callback stops it.
 ///
-/// It owns an implementation of the [`EvolutionAlgorithm`] trait and runs it generation by
-/// generation, starting from a random initial population, from a single individual, or from
-/// a given initial population.
+/// Choose an initialization method: [`run`](Self::run) for a random individual type,
+/// [`evolve_individual`](Self::evolve_individual) for a known solution and its mutated copies,
+/// or [`evolve_population`](Self::evolve_population) for a supplied collection of candidates.
 ///
-/// Every run keeps its population and history in a [`RunState`], which its progress callback
-/// observes before each generation is bred, and returns it in an [`Outcome`] with the
-/// [`StopReason`] of the run.
+/// Each run keeps its population and progress in a [`RunState`]. Before another generation is
+/// bred, the run checks the state in this order:
+///
+/// 1. The model's [goal](EvolutionModel::goal_score) stops the run with
+///    [`StopReason::GoalReached`] once the best score reaches it.
+/// 2. The optional progress callback, set by [`with_progress`](Self::with_progress), observes
+///    the state. It can report progress, record history, or stop the run with a reason of its
+///    own.
+/// 3. The limits set by [`with_generation_limit`](Self::with_generation_limit),
+///    [`with_stagnation_limit`](Self::with_stagnation_limit), and
+///    [`with_time_limit`](Self::with_time_limit) stop the run as soon as one is reached, as
+///    [`Limits::check`] decides.
+///
+/// A run without a goal, a limit, or a callback that stops it does not end. A successful run
+/// returns an [`Outcome`] with its final state and [`StopReason`].
 ///
 /// # Reproducibility
 /// Without a seed, every run is seeded from the operating system. With a seed, set by
@@ -20,7 +36,7 @@ use std::{ops::ControlFlow, time::Instant};
 /// algorithm are deterministic apart from the random number generators they are given, reset
 /// the state they adapt during a run in [`EvolutionAlgorithm::start_run`] and
 /// [`EvolutionModel::start_run`], which every run calls before it creates its starting
-/// individuals, and the progress callback does not stop the run by its
+/// individuals, and neither a time limit nor the progress callback stops the run by its
 /// [elapsed time](RunState::elapsed).
 ///
 /// # Example
@@ -32,30 +48,38 @@ use std::{ops::ControlFlow, time::Instant};
 ///
 /// let mut evolution = GeneticAlgorithm::new(OneMaxEvolutionModel)
 ///     .into_evolution()
-///     .with_seed(42);
+///     .with_seed(42)
+///     .with_generation_limit(100)
+///     .with_progress(|state| println!("{}: {}", state.generation(), state.fittest_so_far().score()));
 ///
-/// let limits = Limits::new().generations(10);
-/// let best = evolution.run(&50, |state| limits.check(state))?.into_fittest_so_far();
+/// let best = evolution.run(&50)?.into_fittest_so_far();
 /// assert_eq!(best.genome().len(), 50);
 /// # Ok::<(), EvolutionError>(())
 /// ```
 ///
 /// [OneMax example]: https://github.com/Khojasteh/rusty_genes/blob/master/examples/one_max.rs
-pub struct Evolution<A: EvolutionAlgorithm> {
+pub struct Evolution<A: EvolutionAlgorithm, P = fn(&RunState<IndividualOf<A>>)> {
     algorithm: A,
     seed: Option<u64>,
+    limits: Limits,
+    progress: P,
 }
 
 impl<A: EvolutionAlgorithm> Evolution<A> {
-    /// Creates an `Evolution` that runs `algorithm`, without a seed.
+    /// Creates an `Evolution` that runs `algorithm`, without a seed, limits, or a progress
+    /// callback.
     #[inline]
     pub fn new(algorithm: A) -> Self {
         Self {
             algorithm,
             seed: None,
+            limits: Limits::new(),
+            progress: |_| {},
         }
     }
+}
 
+impl<A: EvolutionAlgorithm, P> Evolution<A, P> {
     /// Sets the seed of the runs, and returns the `Evolution`.
     #[inline]
     pub fn with_seed(mut self, seed: u64) -> Self {
@@ -76,6 +100,119 @@ impl<A: EvolutionAlgorithm> Evolution<A> {
         self.seed = seed;
     }
 
+    /// Stops the runs at generation `count`, so that at most `count` generations are bred after
+    /// the initial population, and returns the `Evolution`.
+    #[inline]
+    pub fn with_generation_limit(mut self, count: usize) -> Self {
+        self.limits.generations = Some(count);
+        self
+    }
+
+    /// Returns the most generations that a run breeds after the initial population, if limited.
+    #[inline]
+    pub fn generation_limit(&self) -> Option<usize> {
+        self.limits.generations
+    }
+
+    /// Sets the most generations that a run breeds after the initial population, or removes
+    /// the limit with [`None`].
+    #[inline]
+    pub fn set_generation_limit(&mut self, count: Option<usize>) {
+        self.limits.generations = count;
+    }
+
+    /// Stops the runs once `count` generations have passed without improving the
+    /// [fittest individual so far](RunState::fittest_so_far), and returns the `Evolution`.
+    #[inline]
+    pub fn with_stagnation_limit(mut self, count: usize) -> Self {
+        self.limits.stagnation = Some(count);
+        self
+    }
+
+    /// Returns the most generations that a run passes without improvement, if limited.
+    #[inline]
+    pub fn stagnation_limit(&self) -> Option<usize> {
+        self.limits.stagnation
+    }
+
+    /// Sets the most generations that a run passes without improvement, or removes the limit
+    /// with [`None`].
+    #[inline]
+    pub fn set_stagnation_limit(&mut self, count: Option<usize>) {
+        self.limits.stagnation = count;
+    }
+
+    /// Stops each run once it has taken at least `duration` and returns the `Evolution`.
+    ///
+    /// Elapsed time includes initialization and progress callbacks. The runner checks the
+    /// clock after the callback and before breeding, so a generation already in progress can
+    /// overrun the budget. The number of generations that fit depends on runtime performance.
+    #[inline]
+    pub fn with_time_limit(mut self, duration: Duration) -> Self {
+        self.limits.time = Some(duration);
+        self
+    }
+
+    /// Returns the most time that a run takes, if limited.
+    #[inline]
+    pub fn time_limit(&self) -> Option<Duration> {
+        self.limits.time
+    }
+
+    /// Sets the most time that a run takes, or removes the limit with [`None`].
+    #[inline]
+    pub fn set_time_limit(&mut self, duration: Option<Duration>) {
+        self.limits.time = duration;
+    }
+
+    /// Sets the callback that observes the progress of the runs, and returns the `Evolution`
+    /// with it, replacing any callback set before.
+    ///
+    /// The callback observes the [state](RunState) of a run with the initial population and
+    /// every later one, before another generation is bred, unless the goal has been reached.
+    /// It returns `()` to let the run continue, or a [`ControlFlow`]: `Continue(())` to let it
+    /// continue, or `Break` with a [`StopReason`] to stop it before the limits are checked. The
+    /// callback may borrow its environment, such as a vector that collects history, for as
+    /// long as the `Evolution` is used.
+    ///
+    /// # Example
+    /// ```
+    /// # mod one_max { include!("../examples/one_max.rs"); }
+    /// # use one_max::*;
+    /// use rusty_genes::*;
+    /// use std::ops::ControlFlow;
+    ///
+    /// let mut best_scores = Vec::new();
+    /// let outcome = GeneticAlgorithm::new(OneMaxEvolutionModel)
+    ///     .into_evolution()
+    ///     .with_seed(7)
+    ///     .with_progress(|state| {
+    ///         best_scores.push(state.fittest_so_far().score());
+    ///         if state.fittest_so_far().score() >= 8.0 {
+    ///             ControlFlow::Break(StopReason::Custom("eight ones".into()))
+    ///         } else {
+    ///             ControlFlow::Continue(())
+    ///         }
+    ///     })
+    ///     .with_generation_limit(1000)
+    ///     .evolve_individual(OneMax::from(vec![false; 10]))?;
+    /// assert_eq!(best_scores.len(), outcome.state().generation() + 1);
+    /// # Ok::<(), EvolutionError>(())
+    /// ```
+    #[inline]
+    pub fn with_progress<Q, O>(self, progress: Q) -> Evolution<A, Q>
+    where
+        Q: FnMut(&RunState<IndividualOf<A>>) -> O,
+        O: ProgressOutcome,
+    {
+        Evolution {
+            algorithm: self.algorithm,
+            seed: self.seed,
+            limits: self.limits,
+            progress,
+        }
+    }
+
     /// Returns a reference to the algorithm.
     #[inline]
     pub fn algorithm(&self) -> &A {
@@ -94,7 +231,8 @@ impl<A: EvolutionAlgorithm> Evolution<A> {
         self.algorithm
     }
 
-    /// Evolves a random starting population until the goal or `progress` stops the run.
+    /// Evolves a random starting population until the goal, the progress callback, or a limit
+    /// stops the run.
     ///
     /// `args` is passed to [`RandomIndividual::new_random`] for each starting individual, such
     /// as a genome length or search bounds. The algorithm evaluates these individuals before
@@ -103,13 +241,12 @@ impl<A: EvolutionAlgorithm> Evolution<A> {
     /// The model's [`goal_score`](EvolutionModel::goal_score) is read once after the initial
     /// population has been evaluated. If present, the run stops with
     /// [`StopReason::GoalReached`] as soon as its best score is at least that goal for
-    /// maximization or at most that goal for minimization, without calling `progress` for the
-    /// generation that reaches it.
+    /// maximization or at most that goal for minimization, without calling the progress
+    /// callback for the generation that reaches it.
     ///
-    /// Otherwise, `progress` observes the state of the run with the initial population and
-    /// every later one, before another generation is bred. It returns
-    /// [`ControlFlow::Continue`] to continue, or [`ControlFlow::Break`] with the reason to stop,
-    /// for example by checking [`Limits`].
+    /// Otherwise, the [progress callback](Self::with_progress) observes the state of the run
+    /// with the initial population and every later one, and then the limits are checked, before
+    /// another generation is bred.
     ///
     /// The [`Outcome`] holds the final state of the run, including the fittest individual of
     /// any generation, and the reason it stopped.
@@ -117,18 +254,12 @@ impl<A: EvolutionAlgorithm> Evolution<A> {
     /// # Errors
     /// Returns [`EvolutionError::EmptyPopulation`] if no valid individual could be generated, or
     /// if a generation ends up with no valid individual.
-    ///
-    /// # Panics
-    /// Panics if the model's goal score is not finite.
-    pub fn run<T, F>(
-        &mut self,
-        args: &T,
-        progress: F,
-    ) -> Result<Outcome<IndividualOf<A>>, EvolutionError>
+    pub fn run<T, O>(&mut self, args: &T) -> Result<Outcome<IndividualOf<A>>, EvolutionError>
     where
         T: Sync,
         IndividualOf<A>: RandomIndividual<T>,
-        F: FnMut(&RunState<IndividualOf<A>>) -> ControlFlow<StopReason>,
+        P: FnMut(&RunState<IndividualOf<A>>) -> O,
+        O: ProgressOutcome,
     {
         let starting_individuals = |algorithm: &A, rng: &mut Rng| {
             let streams = rng.split();
@@ -137,30 +268,27 @@ impl<A: EvolutionAlgorithm> Evolution<A> {
                 .map(|index| IndividualOf::<A>::new_random(args, &mut streams.rng(index as u64)))
                 .collect()
         };
-        self.evolve(starting_individuals, progress)
+        self.evolve(starting_individuals)
     }
 
-    /// Starts from a known solution and its mutated copies, until the goal or `progress` stops
-    /// the run.
+    /// Starts from a known solution and its mutated copies, until the goal, the progress
+    /// callback, or a limit stops the run.
     ///
     /// The original is retained in the initial set. Copies are varied by
     /// [`EvolutionModel::mutate`], and the algorithm evaluates every starting individual,
-    /// including the original, rather than trusting its cached score. `progress`, goal
-    /// stopping, and the outcome work as in [`run`](Self::run).
+    /// including the original, rather than trusting its cached score. Stopping and the outcome
+    /// work as in [`run`](Self::run).
     ///
     /// # Errors
     /// Returns [`EvolutionError::EmptyPopulation`] if the initial population has no valid
     /// individual, or if a generation ends up with no valid individual.
-    ///
-    /// # Panics
-    /// Panics if the model's goal score is not finite.
-    pub fn evolve_individual<F>(
+    pub fn evolve_individual<O>(
         &mut self,
         individual: IndividualOf<A>,
-        progress: F,
     ) -> Result<Outcome<IndividualOf<A>>, EvolutionError>
     where
-        F: FnMut(&RunState<IndividualOf<A>>) -> ControlFlow<StopReason>,
+        P: FnMut(&RunState<IndividualOf<A>>) -> O,
+        O: ProgressOutcome,
     {
         let starting_individuals = |algorithm: &A, rng: &mut Rng| {
             let streams = rng.split();
@@ -175,29 +303,27 @@ impl<A: EvolutionAlgorithm> Evolution<A> {
             individuals.push(individual);
             individuals
         };
-        self.evolve(starting_individuals, progress)
+        self.evolve(starting_individuals)
     }
 
-    /// Evolves caller-supplied individuals until the goal or `progress` stops the run.
+    /// Evolves caller-supplied individuals until the goal, the progress callback, or a limit
+    /// stops the run.
     ///
     /// The algorithm evaluates the starting individuals, so cached scores are not required.
-    /// `progress`, goal stopping, and the outcome work as in [`run`](Self::run).
+    /// Stopping and the outcome work as in [`run`](Self::run).
     ///
     /// # Errors
     /// Returns [`EvolutionError::EmptyPopulation`] if the initial population has no valid
     /// individual, or if a generation ends up with no valid individual.
-    ///
-    /// # Panics
-    /// Panics if the model's goal score is not finite.
-    pub fn evolve_population<F>(
+    pub fn evolve_population<O>(
         &mut self,
         initial_population: Vec<IndividualOf<A>>,
-        progress: F,
     ) -> Result<Outcome<IndividualOf<A>>, EvolutionError>
     where
-        F: FnMut(&RunState<IndividualOf<A>>) -> ControlFlow<StopReason>,
+        P: FnMut(&RunState<IndividualOf<A>>) -> O,
+        O: ProgressOutcome,
     {
-        self.evolve(|_, _| initial_population, progress)
+        self.evolve(|_, _| initial_population)
     }
 
     fn new_rng(&self) -> Rng {
@@ -206,17 +332,19 @@ impl<A: EvolutionAlgorithm> Evolution<A> {
 
     /// Runs the algorithm from the individuals that `starting_individuals` creates with the
     /// generator of the run, once the algorithm has started the run.
-    fn evolve<S, F>(
+    fn evolve<S, O>(
         &mut self,
         starting_individuals: S,
-        mut progress: F,
     ) -> Result<Outcome<IndividualOf<A>>, EvolutionError>
     where
         S: FnOnce(&A, &mut Rng) -> Vec<IndividualOf<A>>,
-        F: FnMut(&RunState<IndividualOf<A>>) -> ControlFlow<StopReason>,
+        P: FnMut(&RunState<IndividualOf<A>>) -> O,
+        O: ProgressOutcome,
     {
         let started = Instant::now();
         let mut rng = self.new_rng();
+        let limits = self.limits;
+        let progress = &mut self.progress;
         let algorithm = &mut self.algorithm;
         algorithm.start_run();
         let mut initial_population = starting_individuals(algorithm, &mut rng);
@@ -242,7 +370,10 @@ impl<A: EvolutionAlgorithm> Evolution<A> {
             }) {
                 break StopReason::GoalReached;
             }
-            if let ControlFlow::Break(reason) = progress(&state) {
+            if let ControlFlow::Break(reason) = progress(&state).into_control_flow() {
+                break reason;
+            }
+            if let ControlFlow::Break(reason) = limits.check(&state) {
                 break reason;
             }
             offspring.clear();

@@ -11,8 +11,8 @@
 //! An algorithm, such as [`GeneticAlgorithm`] or [`AdaptiveGeneticAlgorithm`], evolves a
 //! [`Population`] of individuals generation by generation, and an [`Evolution`] runs it. The
 //! [`RunState`] of a run holds its population and history, such as its generation number and
-//! the fittest individual of any generation, and a progress callback observes it to decide when
-//! the run stops, for example by [`Limits`]. The algorithms breed each generation through a
+//! the fittest individual of any generation. The run stops at the model's goal, at a limit of the
+//! [`Evolution`], or when its progress callback stops it. The algorithms breed each generation through a
 //! [`Reproduction`], which selects parents by a [`SelectionMechanism`] to breed candidates, and
 //! lets a [`SurvivalPolicy`] choose the next generation from the population and the candidates.
 //! Each of these can be replaced by an implementation of its trait, and [`EvolutionAlgorithm`]
@@ -39,11 +39,11 @@
 //!
 //! let mut evolution = GeneticAlgorithm::new(OneMaxEvolutionModel)
 //!     .into_evolution()
-//!     .with_seed(42);
+//!     .with_seed(42)
+//!     .with_generation_limit(100);
 //!
 //! // Evolve 64-bit strings towards all '1' bits for at most 100 generations.
-//! let limits = Limits::new().generations(100);
-//! let outcome = evolution.run(&GENOME_LENGTH, |state| limits.check(state))?;
+//! let outcome = evolution.run(&GENOME_LENGTH)?;
 //! println!("Stopped at generation {}: {}", outcome.state().generation(), outcome.reason());
 //! let solution = outcome.into_fittest_so_far();
 //! assert_eq!(solution.genome().len(), 64);
