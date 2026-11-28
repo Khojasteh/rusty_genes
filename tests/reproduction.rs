@@ -70,7 +70,9 @@ fn breeding_returns_the_candidate_and_its_parents() {
     let rates = FixedRates::new(0.0, 1.0).unwrap();
     let reproduction = Reproduction::new(FixedParents(0));
     let parents = reproduction.selector().sampler(&population, 0);
-    let candidate = reproduction.breed(&model, &*parents, &rates, &mut Rng::from_seed(0));
+    let candidate = reproduction
+        .breed(&model, &*parents, &rates, &mut Rng::from_seed(0))
+        .unwrap();
     assert_eq!(candidate.individual().genes, vec![false]);
     assert_eq!(candidate.individual().score(), 0.0);
     assert_eq!(
@@ -89,7 +91,9 @@ fn breeding_returns_the_candidate_and_its_parents() {
     let rates = FixedRates::new(1.0, 0.0).unwrap();
     let reproduction = Reproduction::new(FixedParents(0));
     let parents = reproduction.selector().sampler(&population, 0);
-    let candidate = reproduction.breed(&model, &*parents, &rates, &mut Rng::from_seed(0));
+    let candidate = reproduction
+        .breed(&model, &*parents, &rates, &mut Rng::from_seed(0))
+        .unwrap();
     assert_eq!(candidate.individual().genes, vec![true, true]);
     assert_eq!(candidate.individual().score(), 3.0);
     assert_eq!(
@@ -117,7 +121,9 @@ fn candidates_have_two_parents_even_when_only_the_fittest_can_be_selected() {
         let parents = reproduction.selector().sampler(&population, 0);
         let mut rng = Rng::from_seed(0);
         for _ in 0..100 {
-            let candidate = reproduction.breed(&model, &*parents, &rates, &mut rng);
+            let candidate = reproduction
+                .breed(&model, &*parents, &rates, &mut rng)
+                .unwrap();
             assert_eq!(candidate.fittest_parent(), 9, "{strategy:?}");
             assert!(
                 candidate.other_parent().is_some_and(|other| other != 9),
@@ -149,13 +155,15 @@ fn survival_compares_evaluated_genomes_using_the_population_objective() {
         {
             let reproduction = Reproduction::new(FixedParents(0)).with_survival(survival);
             let mut next = Generation::new(1);
-            reproduction.breed_into(
-                &model,
-                &run_state(&population),
-                &mut next,
-                &rates,
-                &mut Rng::from_seed(0),
-            );
+            reproduction
+                .breed_into(
+                    &model,
+                    &run_state(&population),
+                    &mut next,
+                    &rates,
+                    &mut Rng::from_seed(0),
+                )
+                .unwrap();
             assert_eq!(sorted_genomes(&next), [vec![survivor]], "{policy}");
         }
     }
@@ -180,13 +188,15 @@ fn invalid_candidates_leave_the_population_in_place() {
             for (policy, survival) in policies() {
                 let reproduction = Reproduction::new(FixedParents(first)).with_survival(survival);
                 let mut next = Generation::new(2);
-                reproduction.breed_into(
-                    &changed_problem,
-                    &run_state(&population),
-                    &mut next,
-                    &rates,
-                    &mut Rng::from_seed(0),
-                );
+                reproduction
+                    .breed_into(
+                        &changed_problem,
+                        &run_state(&population),
+                        &mut next,
+                        &rates,
+                        &mut Rng::from_seed(0),
+                    )
+                    .unwrap();
                 assert_eq!(
                     sorted_genomes(&next),
                     sorted_genomes(&population),
@@ -210,26 +220,30 @@ fn family_competition_keeps_a_candidate_or_else_its_fittest_parent() {
     let rates = FixedRates::new(1.0, 0.0).unwrap();
     let reproduction = Reproduction::new(FixedParents(0));
     let mut next = Generation::new(1);
-    reproduction.breed_into(
-        &model,
-        &run_state(&population),
-        &mut next,
-        &rates,
-        &mut Rng::from_seed(0),
-    );
+    reproduction
+        .breed_into(
+            &model,
+            &run_state(&population),
+            &mut next,
+            &rates,
+            &mut Rng::from_seed(0),
+        )
+        .unwrap();
     assert_eq!(sorted_genomes(&next), [vec![true, true]]);
 
     // With the fitter parent first, the crossover is less fit than that parent, which survives.
     let rates = FixedRates::new(1.0, 0.0).unwrap();
     let reproduction = Reproduction::new(FixedParents(1));
     let mut next = Generation::new(1);
-    reproduction.breed_into(
-        &model,
-        &run_state(&population),
-        &mut next,
-        &rates,
-        &mut Rng::from_seed(0),
-    );
+    reproduction
+        .breed_into(
+            &model,
+            &run_state(&population),
+            &mut next,
+            &rates,
+            &mut Rng::from_seed(0),
+        )
+        .unwrap();
     assert_eq!(sorted_genomes(&next), [vec![false, true]]);
 }
 
@@ -246,13 +260,15 @@ fn place_competition_replaces_only_the_fittest_parent_of_a_fitter_candidate() {
     let rates = FixedRates::new(1.0, 0.0).unwrap();
     let reproduction = Reproduction::new(FixedParents(0)).with_survival(PlaceCompetition);
     let mut next = Generation::new(2);
-    reproduction.breed_into(
-        &model,
-        &run_state(&population),
-        &mut next,
-        &rates,
-        &mut Rng::from_seed(0),
-    );
+    reproduction
+        .breed_into(
+            &model,
+            &run_state(&population),
+            &mut next,
+            &rates,
+            &mut Rng::from_seed(0),
+        )
+        .unwrap();
     assert_eq!(sorted_genomes(&next), [vec![true, false], vec![true, true]]);
 
     // With the fitter parent first, the crossover is less fit than that parent, so both parents
@@ -260,13 +276,15 @@ fn place_competition_replaces_only_the_fittest_parent_of_a_fitter_candidate() {
     let rates = FixedRates::new(1.0, 0.0).unwrap();
     let reproduction = Reproduction::new(FixedParents(1)).with_survival(PlaceCompetition);
     let mut next = Generation::new(2);
-    reproduction.breed_into(
-        &model,
-        &run_state(&population),
-        &mut next,
-        &rates,
-        &mut Rng::from_seed(0),
-    );
+    reproduction
+        .breed_into(
+            &model,
+            &run_state(&population),
+            &mut next,
+            &rates,
+            &mut Rng::from_seed(0),
+        )
+        .unwrap();
     assert_eq!(sorted_genomes(&next), sorted_genomes(&population));
 }
 
@@ -333,13 +351,15 @@ fn places_that_survivors_leave_go_to_the_fittest_individuals() {
     for ((policy, survival), survivors) in policies().into_iter().zip(survivors) {
         let reproduction = Reproduction::new(FixedParents(0)).with_survival(survival);
         let mut next = Generation::new(2);
-        reproduction.breed_into(
-            &model,
-            &run_state(&population),
-            &mut next,
-            &rates,
-            &mut Rng::from_seed(0),
-        );
+        reproduction
+            .breed_into(
+                &model,
+                &run_state(&population),
+                &mut next,
+                &rates,
+                &mut Rng::from_seed(0),
+            )
+            .unwrap();
         assert_eq!(sorted_genomes(&next), survivors, "{policy}");
     }
 }
@@ -356,13 +376,15 @@ fn repeated_candidates_do_not_shrink_the_generation() {
                 .with_survival(survival);
         let mut offspring = Generation::new(4);
         offspring.insert(population.fittest().clone());
-        reproduction.breed_into(
-            &model,
-            &run_state(&population),
-            &mut offspring,
-            &rates,
-            &mut Rng::from_seed(3),
-        );
+        reproduction
+            .breed_into(
+                &model,
+                &run_state(&population),
+                &mut offspring,
+                &rates,
+                &mut Rng::from_seed(3),
+            )
+            .unwrap();
         assert_eq!(
             sorted_genomes(&offspring),
             sorted_genomes(&population),
@@ -381,13 +403,15 @@ fn a_generation_is_smaller_only_when_the_problem_has_fewer_solutions() {
         Reproduction::new(SelectionStrategy::RouletteWheel.create_selector().unwrap());
 
     let mut offspring = Generation::new(10);
-    reproduction.breed_into(
-        &model,
-        &run_state(&population),
-        &mut offspring,
-        &rates,
-        &mut Rng::from_seed(3),
-    );
+    reproduction
+        .breed_into(
+            &model,
+            &run_state(&population),
+            &mut offspring,
+            &rates,
+            &mut Rng::from_seed(3),
+        )
+        .unwrap();
 
     assert!((2..=4).contains(&offspring.len()), "{}", offspring.len());
     assert_distinct(&offspring);
@@ -416,13 +440,15 @@ fn parallel_breeding_is_reproducible() {
             .unwrap()
             .install(|| {
                 let mut offspring = Generation::new(50);
-                reproduction.breed_into(
-                    &model,
-                    &run_state(&population),
-                    &mut offspring,
-                    &rates,
-                    &mut Rng::from_seed(9),
-                );
+                reproduction
+                    .breed_into(
+                        &model,
+                        &run_state(&population),
+                        &mut offspring,
+                        &rates,
+                        &mut Rng::from_seed(9),
+                    )
+                    .unwrap();
                 Vec::from(offspring)
             })
     };

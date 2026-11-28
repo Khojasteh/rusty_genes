@@ -216,8 +216,12 @@ fn each_run_takes_its_goal_from_its_own_initial_population() {
         fn mutate(&self, individual: &mut BitGenome, rng: &mut Rng) {
             self.0.mutate(individual, rng);
         }
-        fn evaluate(&self, individual: &mut BitGenome) {
-            self.0.evaluate(individual);
+        fn evaluate(
+            &self,
+            individual: &mut BitGenome,
+            rng: &mut Rng,
+        ) -> Result<(), EvolutionError> {
+            self.0.evaluate(individual, rng)
         }
     }
 
@@ -373,8 +377,8 @@ impl EvolutionModel for Strengthening {
             self.bits.mutate(individual, rng);
         }
     }
-    fn evaluate(&self, individual: &mut BitGenome) {
-        self.bits.evaluate(individual);
+    fn evaluate(&self, individual: &mut BitGenome, rng: &mut Rng) -> Result<(), EvolutionError> {
+        self.bits.evaluate(individual, rng)
     }
 }
 

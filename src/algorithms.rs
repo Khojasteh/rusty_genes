@@ -54,12 +54,25 @@ pub trait EvolutionAlgorithm {
     ///
     /// [`Evolution`] then forms the initial [`Population`] from them under the model's
     /// [`objective`](EvolutionModel::objective), discarding invalid individuals. The default
-    /// implementation evaluates the score of each individual in parallel.
-    fn evaluate_initial(&mut self, individuals: &mut [IndividualOf<Self>]) {
+    /// implementation repairs individuals in parallel, then delegates the ordered batch to
+    /// [`EvolutionModel::evaluate_batch`].
+    ///
+    /// # Errors
+    /// Propagates an evaluation error before an initial population is formed.
+    fn evaluate_initial(
+        &mut self,
+        individuals: &mut [IndividualOf<Self>],
+        rng: &mut Rng,
+    ) -> Result<(), EvolutionError> {
         let model = self.model();
+        let streams = rng.split();
         individuals
             .par_iter_mut()
-            .for_each(|individual| model.evaluate(individual));
+            .enumerate()
+            .for_each(|(index, individual)| {
+                model.repair(individual, &mut streams.rng(index as u64))
+            });
+        model.evaluate_batch(Batch::new(individuals), rng)
     }
 
     /// Prepares the algorithm for breeding the next generation from the population of `state`.
@@ -91,12 +104,15 @@ pub trait EvolutionAlgorithm {
     /// For a run to be reproducible from its seed, the offspring must depend only on the state
     /// of `rng`, for example by breeding each offspring with its own generator of [`Rng::split`],
     /// as [`Reproduction::breed_into`] does.
+    ///
+    /// # Errors
+    /// Propagates evaluation failures before the current population is replaced.
     fn generate_offspring(
         &self,
         state: &RunState<IndividualOf<Self>>,
         offspring: &mut Generation<IndividualOf<Self>>,
         rng: &mut Rng,
-    );
+    ) -> Result<(), EvolutionError>;
 
     /// Replaces the current population with the next generation in `offspring`.
     ///

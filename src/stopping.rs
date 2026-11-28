@@ -58,7 +58,7 @@ impl fmt::Display for StopReason {
 /// use std::ops::ControlFlow;
 ///
 /// let mut individual = OneMax::from(vec![true]);
-/// OneMaxEvolutionModel.evaluate(&mut individual);
+/// OneMaxEvolutionModel.evaluate(&mut individual, &mut Rng::from_seed(0))?;
 /// // The state of a run that has not bred a generation yet.
 /// let state = RunState::new(Population::new(vec![individual])?);
 ///

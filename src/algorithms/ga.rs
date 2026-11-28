@@ -217,8 +217,8 @@ where
         state: &RunState<M::Individual>,
         offspring: &mut Generation<M::Individual>,
         rng: &mut Rng,
-    ) {
+    ) -> Result<(), EvolutionError> {
         self.reproduction
-            .breed_into(&self.model, state, offspring, &self.rates, rng);
+            .breed_into(&self.model, state, offspring, &self.rates, rng)
     }
 }

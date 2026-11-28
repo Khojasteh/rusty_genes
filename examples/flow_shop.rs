@@ -74,10 +74,11 @@ fn main() -> Result<(), EvolutionError> {
     evolution.set_generation_limit(Some(generation_limit));
     evolution.set_stagnation_limit(Some(stagnation_limit));
     evolution.set_time_limit(time_limit);
-    // `run` asks Schedule::new_random for the initial orders and evaluates them as generation
-    // zero. The callback reports progress, and the limits decide whether another generation
-    // may be bred.
-    let outcome = evolution.run(&job_count)?;
+    // `run_with` creates the initial orders from the model's own data and evaluates them as
+    // generation zero. The callback reports progress, and the limits decide whether another
+    // generation may be bred.
+    let outcome = evolution
+        .run_with(|model, _, rng| Ok(Schedule::new_random(&model.processing_times.len(), rng)))?;
 
     // Report the best order from any generation, alongside a bound rather than a known optimum.
     let state = outcome.state();
@@ -233,8 +234,9 @@ impl EvolutionModel for FlowShopModel {
     }
 
     /// Simulates the machines in this job order and caches the resulting makespan.
-    fn evaluate(&self, schedule: &mut Schedule) {
+    fn evaluate(&self, schedule: &mut Schedule, _: &mut Rng) -> Result<(), EvolutionError> {
         schedule.makespan = self.makespan(&schedule.jobs);
+        Ok(())
     }
 }
 

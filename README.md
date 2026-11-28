@@ -173,8 +173,8 @@ impl EvolutionModel for Sorting {
         individual.score = f64::NAN;
     }
 
-    // Lower scores mean fewer misplaced numbers.
-    fn evaluate(&self, individual: &mut Arrangement) {
+    // Lower scores mean fewer misplaced numbers. An error would report that scoring failed.
+    fn evaluate(&self, individual: &mut Arrangement, _: &mut Rng) -> Result<(), EvolutionError> {
         let misplaced = individual
             .order
             .iter()
@@ -182,6 +182,7 @@ impl EvolutionModel for Sorting {
             .filter(|(i, n)| i != *n)
             .count();
         individual.score = misplaced as f64;
+        Ok(())
     }
 }
 

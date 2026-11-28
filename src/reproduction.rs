@@ -13,7 +13,7 @@ use rayon::prelude::*;
 ///    the first parent.
 /// 2. With the probability of its [mutation rate](BreedingRates::mutation_rate), the candidate
 ///    is mutated.
-/// 3. The candidate is improved and evaluated.
+/// 3. The candidate is improved, repaired, and then evaluated in a batch before survival.
 ///
 /// The algorithm breeding with the reproduction gives it the rates. The reproduction selects
 /// parents by the mechanism `S` and chooses survivors by the policy `V`, which is
@@ -74,7 +74,35 @@ impl<S, V> Reproduction<S, V> {
     ///
     /// The returned candidate may be invalid. This method applies no survival policy; its
     /// caller decides whether the candidate or a parent joins the next generation.
+    ///
+    /// # Errors
+    /// Propagates an error from the model's batch evaluator.
     pub fn breed<'a, I, M>(
+        &self,
+        model: &M,
+        parents: &dyn Sampler<'a, I>,
+        rates: &(impl BreedingRates<I> + ?Sized),
+        rng: &mut Rng,
+    ) -> Result<Candidate<I>, EvolutionError>
+    where
+        I: Individual + 'a,
+        M: EvolutionModel<Individual = I> + ?Sized,
+    {
+        let mut candidate = self.breed_unevaluated(model, parents, rates, rng);
+        model.evaluate_batch(
+            Batch::new(std::slice::from_mut(&mut candidate.individual)),
+            rng,
+        )?;
+        Ok(candidate)
+    }
+
+    /// Selects parents and applies crossover, mutation, improvement, and repair without
+    /// evaluating the result.
+    ///
+    /// Use this to assemble custom batches while retaining the built-in breeding rules and
+    /// parent lineage. Evaluate each candidate before passing it to a survival policy. Its
+    /// cached score can be stale, including when it was copied from a parent.
+    pub fn breed_unevaluated<'a, I, M>(
         &self,
         model: &M,
         parents: &dyn Sampler<'a, I>,
@@ -111,7 +139,7 @@ impl<S, V> Reproduction<S, V> {
         }
 
         model.improve(&mut individual, rng);
-        model.evaluate(&mut individual);
+        model.repair(&mut individual, rng);
 
         Candidate {
             individual,
@@ -136,6 +164,12 @@ impl<S, V> Reproduction<S, V> {
     /// its own. The result therefore depends only on the state of `rng`, not on how the work is
     /// scheduled on threads, as long as the rates and the policy depend only on what they
     /// receive, and the model uses only the supplied generators for its random choices.
+    /// The complete ordered batch is evaluated once, with a separate random stream, before
+    /// survival runs. The model's batch override must preserve genome identity.
+    ///
+    /// # Errors
+    /// An evaluation error leaves `next` unchanged and prevents survival; model or external side
+    /// effects are not undone.
     pub fn breed_into<I, M>(
         &self,
         model: &M,
@@ -143,26 +177,46 @@ impl<S, V> Reproduction<S, V> {
         next: &mut Generation<I>,
         rates: &(impl BreedingRates<I> + Sync + ?Sized),
         rng: &mut Rng,
-    ) where
+    ) -> Result<(), EvolutionError>
+    where
         I: Individual,
         M: EvolutionModel<Individual = I> + ?Sized,
         S: SelectionMechanism<I>,
         V: SurvivalPolicy<I>,
     {
         let population = state.population();
-        let parents = self.selector.sampler(population, state.generation());
         let count = next.size().saturating_sub(next.len());
+        if count == 0 {
+            return Ok(());
+        }
+        let parents = self.selector.sampler(population, state.generation());
         let streams = rng.split();
-        let candidates = (0..count)
+        let drafts = (0..count)
             .into_par_iter()
-            .map(|index| self.breed(model, &*parents, rates, &mut streams.rng(index as u64)))
+            .map(|index| {
+                self.breed_unevaluated(model, &*parents, rates, &mut streams.rng(index as u64))
+            })
+            .collect::<Vec<_>>();
+        let (mut individuals, lineage): (Vec<_>, Vec<_>) = drafts
+            .into_iter()
+            .map(|candidate| {
+                let (individual, parent, other) = candidate.into_parts();
+                (individual, (parent, other))
+            })
+            .unzip();
+        model.evaluate_batch(Batch::new(&mut individuals), &mut streams.rng(count as u64))?;
+        let candidates = individuals
+            .into_iter()
+            .zip(lineage)
+            .map(|(individual, (parent, other))| Candidate::new(individual, parent, other))
             .collect();
         self.survival.select_survivors(
             population,
             candidates,
             next,
-            &mut streams.rng(count as u64),
+            &mut streams.rng(count as u64 + 1),
         );
+        Ok(())
     }
 }
 
@@ -249,7 +303,8 @@ impl<I: Individual> BreedingRates<I> for FixedRates {
 }
 
 /// An individual bred as a candidate for the next generation, by a [`Reproduction`] or a custom
-/// breeding step, with the parents it was bred from.
+/// breeding step, with the parents it was bred from. A candidate produced by
+/// [`Reproduction::breed_unevaluated`] must be evaluated before survival.
 #[derive(Debug, Clone)]
 pub struct Candidate<I: Individual> {
     individual: I,
@@ -262,7 +317,7 @@ impl<I: Individual> Candidate<I> {
     /// the given indices of that population.
     ///
     /// # Arguments
-    /// * `individual` - The evaluated individual, which may be invalid.
+    /// * `individual` - The individual, which must be evaluated before survival.
     /// * `fittest_parent` - The index of the parent it was copied from, or of the fitter of the
     ///   two parents it was bred from.
     /// * `other_parent` - The index of the other parent of a candidate bred from two parents, or
@@ -281,10 +336,23 @@ impl<I: Individual> Candidate<I> {
         }
     }
 
-    /// Returns the evaluated individual, which may be invalid.
+    /// Returns the individual, which may be unevaluated or invalid.
     #[inline]
     pub fn individual(&self) -> &I {
         &self.individual
+    }
+
+    /// Borrows the individual for evaluation. Preserve its genome and position when lineage
+    /// will be used by a survival policy.
+    #[inline]
+    pub fn individual_mut(&mut self) -> &mut I {
+        &mut self.individual
+    }
+
+    /// Consumes the candidate without losing its parent indices, for custom batch pipelines.
+    #[inline]
+    pub fn into_parts(self) -> (I, usize, Option<usize>) {
+        (self.individual, self.fittest_parent, self.other_parent)
     }
 
     /// Returns the index in the population of the fittest parent of the candidate: the parent
@@ -302,7 +370,8 @@ impl<I: Individual> Candidate<I> {
         self.other_parent
     }
 
-    /// Returns the evaluated individual, consuming the candidate.
+    /// Returns the contained individual with its current evaluation state, consuming the
+    /// candidate.
     #[inline]
     pub fn into_individual(self) -> I {
         self.individual

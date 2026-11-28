@@ -183,9 +183,10 @@ impl EvolutionModel for OneMaxEvolutionModel {
 
     /// Scores the individual by the number of `true` bits in its genome. Empty genomes remain
     /// invalid.
-    fn evaluate(&self, individual: &mut OneMax) {
+    fn evaluate(&self, individual: &mut OneMax, _: &mut Rng) -> Result<(), EvolutionError> {
         let one_bits = individual.genome.iter().filter(|&&one| one).count();
         individual.score = one_bits as f64;
+        Ok(())
     }
 }
 

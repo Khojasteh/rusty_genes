@@ -393,7 +393,7 @@ pub fn benchmark_generation_steps<M: Measurement>(
         .collect::<Vec<_>>();
     let state = {
         let mut individuals = individuals.clone();
-        ga.evaluate_initial(&mut individuals);
+        ga.evaluate_initial(&mut individuals, &mut rng).unwrap();
         RunState::new(Population::new(individuals).unwrap())
     };
     let population = state.population();
@@ -402,9 +402,10 @@ pub fn benchmark_generation_steps<M: Measurement>(
     group.throughput(Throughput::Elements(population_size as u64));
 
     group.bench_function("evaluate_initial", |b| {
+        let mut rng = Rng::from_seed(0);
         b.iter_batched_ref(
             || individuals.clone(),
-            |individuals| ga.evaluate_initial(individuals),
+            |individuals| ga.evaluate_initial(individuals, &mut rng).unwrap(),
             BatchSize::SmallInput,
         );
     });
@@ -417,7 +418,11 @@ pub fn benchmark_generation_steps<M: Measurement>(
         let parents = reproduction.selector().sampler(population, 0);
         b.iter(|| {
             for _ in 0..population_size {
-                black_box(reproduction.breed(&model, &*parents, rates, &mut rng));
+                black_box(
+                    reproduction
+                        .breed(&model, &*parents, rates, &mut rng)
+                        .unwrap(),
+                );
             }
         });
     });
@@ -433,7 +438,11 @@ pub fn benchmark_generation_steps<M: Measurement>(
         let reproduction = ga.reproduction();
         let parents = reproduction.selector().sampler(population, 0);
         (0..population_size)
-            .map(|_| reproduction.breed(&model, &*parents, ga.rates(), &mut rng))
+            .map(|_| {
+                reproduction
+                    .breed(&model, &*parents, ga.rates(), &mut rng)
+                    .unwrap()
+            })
             .collect::<Vec<_>>()
     };
     let policies: [(&str, &dyn SurvivalPolicy<OneMax>); 3] = [
@@ -507,7 +516,11 @@ fn bench_generate_offspring<A: EvolutionAlgorithm, M: Measurement>(
     let mut rng = Rng::from_seed(0);
     b.iter_batched_ref(
         || Generation::new(algorithm.population_size()),
-        |offspring| algorithm.generate_offspring(state, offspring, &mut rng),
+        |offspring| {
+            algorithm
+                .generate_offspring(state, offspring, &mut rng)
+                .unwrap()
+        },
         BatchSize::SmallInput,
     );
 }
