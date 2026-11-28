@@ -146,3 +146,15 @@ pub(crate) fn check_positive_finite(
         })
     }
 }
+
+/// Returns an error unless `value` is finite.
+pub(crate) fn check_finite(name: &'static str, value: f64) -> Result<(), InvalidParameter> {
+    if value.is_finite() {
+        Ok(())
+    } else {
+        Err(InvalidParameter {
+            name,
+            constraint: "must be finite",
+        })
+    }
+}

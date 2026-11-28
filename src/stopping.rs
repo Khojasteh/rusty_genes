@@ -52,13 +52,11 @@ impl fmt::Display for StopReason {
 ///
 /// # Example
 /// ```
-/// # mod one_max { include!("../examples/one_max.rs"); }
-/// # use one_max::*;
 /// use rusty_genes::*;
 /// use std::ops::ControlFlow;
 ///
-/// let mut individual = OneMax::from(vec![true]);
-/// OneMaxEvolutionModel.evaluate(&mut individual, &mut Rng::from_seed(0))?;
+/// let mut individual = ScoredGenome::new(1);
+/// individual.set_score(1.0);
 /// // The state of a run that has not bred a generation yet.
 /// let state = RunState::new(Population::new(vec![individual])?);
 ///
