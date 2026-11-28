@@ -25,28 +25,43 @@
 //
 //     cargo run --release --example flow_shop -- --jobs 500 --machines 20
 
+// Reading the command line and printing the result are not part of RustyGenes, so the examples
+// share them in these modules.
+#[path = "support/report.rs"]
+mod report;
+#[path = "support/search_options.rs"]
+mod search_options;
+
+use report::Report;
 use rusty_genes::*;
+use search_options::{ProblemOption, SearchOptions};
 use std::{
     hash::{Hash, Hasher},
-    time::Duration,
+    num::NonZeroUsize,
 };
 
 /// Builds a flow shop instance, searches its job orders, and compares the best with a bound.
 fn main() -> Result<(), EvolutionError> {
-    let Some(Options {
-        job_count,
-        machine_count,
-        population_size,
-        generation_limit,
-        stagnation_limit,
-        time_limit,
-        seed,
-    }) = Options::parse()
+    // The values here are defaults; run the example with --help to list the options.
+    let mut job_count = NonZeroUsize::new(20).unwrap();
+    let mut machine_count = NonZeroUsize::new(5).unwrap();
+    let Some(search) = SearchOptions::new()
+        .with_population_size(100)
+        .with_generations(1000)
+        .with_stagnation(200)
+        .parse(&mut [
+            ProblemOption::new("--jobs", "The number of jobs to schedule", &mut job_count),
+            ProblemOption::new(
+                "--machines",
+                "The number of machines that process every job",
+                &mut machine_count,
+            ),
+        ])
     else {
         return Ok(());
     };
 
-    let model = sample_problem(job_count, machine_count);
+    let model = sample_problem(job_count.get(), machine_count.get());
     let lower_bound = model.lower_bound();
 
     // Adaptive rates protect promising orders: candidates from fitter parents are disrupted
@@ -54,44 +69,41 @@ fn main() -> Result<(), EvolutionError> {
     // mutation do to a job order; the algorithm decides how often to use them.
     // Its default survival rule compares each candidate with its fitter parent.
     let mut evolution = AdaptiveGeneticAlgorithm::new(model)
-        .with_population_size(population_size)?
+        .with_population_size(search.population_size)?
         .into_evolution()
-        .with_seed(seed)
+        .with_seed(search.seed)
         .with_progress(|state| {
-            if state.generation() % 100 == 0 {
-                println!(
-                    "Generation {:4}: shortest makespan {} minutes",
-                    state.generation(),
-                    state.fittest_so_far().score()
-                );
-            }
+            let makespan = state.fittest_so_far().score();
+            report::progress(
+                state,
+                "shortest makespan",
+                format_args!("{makespan} minutes"),
+            );
         });
 
-    // We have no known optimum to use as a goal. Stagnation means that the best score of the
-    // entire run has not improved for this many generations; it does not prove optimality.
-    // The generation limit is a second stopping rule. The optional time budget is checked
-    // between generations, so a generation can run past it.
-    evolution.set_generation_limit(Some(generation_limit));
-    evolution.set_stagnation_limit(Some(stagnation_limit));
-    evolution.set_time_limit(time_limit);
-    // `run_with` creates the initial orders from the model's own data and evaluates them as
-    // generation zero. The callback reports progress, and the limits decide whether another
-    // generation may be bred.
+    // The run stops at the first limit it reaches: the number of generations, the number of
+    // generations without improvement, or the time, if one is given. Time is checked between
+    // generations, so a run can exceed its time limit.
+    // We have no known optimum to use as a goal, so the limits alone end the run. Stopping when
+    // the best score of the entire run has not improved for a while does not prove optimality.
+    evolution.set_generation_limit(Some(search.generations));
+    evolution.set_stagnation_limit(search.stagnation);
+    evolution.set_time_limit(search.time);
+
+    // Initialization reads the job count from the same model that scores the schedules.
     let outcome = evolution
         .run_with(|model, _, rng| Ok(Schedule::new_random(&model.processing_times.len(), rng)))?;
 
     // Report the best order from any generation, alongside a bound rather than a known optimum.
-    let state = outcome.state();
-    let best = state.fittest_so_far();
-    println!("Shortest makespan: {} minutes", best.score());
-    println!("Lower bound: {lower_bound} minutes");
-    println!("Order of the jobs: {:?}", best.jobs);
-    println!(
-        "{} generations in {:.3} seconds ({})",
-        state.generation(),
-        state.elapsed().as_secs_f64(),
-        outcome.reason()
-    );
+    let best = outcome.state().fittest_so_far();
+    let order = best.jobs.iter().map(usize::to_string).collect::<Vec<_>>();
+    Report::new()
+        .section("Best schedule")
+        .row("Makespan", format!("{} minutes", best.score()))
+        .row("Lower bound", format!("{lower_bound} minutes"))
+        .row("Job order", order.join(", "))
+        .run(&outcome)
+        .print();
     Ok(())
 }
 
@@ -255,82 +267,4 @@ fn sample_problem(job_count: usize, machine_count: usize) -> FlowShopModel {
         processing_times,
         machine_count,
     }
-}
-
-/// Problem dimensions and search budget supplied on the command line.
-struct Options {
-    job_count: usize,
-    machine_count: usize,
-    population_size: usize,
-    generation_limit: usize,
-    stagnation_limit: usize,
-    time_limit: Option<Duration>,
-    seed: u64,
-}
-
-impl Options {
-    /// Reads overrides for the defaults, or returns None after printing --help.
-    fn parse() -> Option<Self> {
-        let mut options = Self {
-            job_count: 20,
-            machine_count: 5,
-            population_size: 100,
-            generation_limit: 3000,
-            stagnation_limit: 200,
-            time_limit: None,
-            seed: 42,
-        };
-        let mut args = std::env::args().skip(1);
-        while let Some(option) = args.next() {
-            match option.as_str() {
-                "--jobs" => options.job_count = option_value(&option, args.next()),
-                "--machines" => options.machine_count = option_value(&option, args.next()),
-                "--population" => options.population_size = option_value(&option, args.next()),
-                "--generations" => options.generation_limit = option_value(&option, args.next()),
-                "--stagnation" => options.stagnation_limit = option_value(&option, args.next()),
-                "--time" => options.time_limit = Some(seconds_value(&option, args.next())),
-                "--seed" => options.seed = option_value(&option, args.next()),
-                "--help" => {
-                    println!("{USAGE}");
-                    return None;
-                }
-                _ => exit_with_usage(&format!("unknown option {option}")),
-            }
-        }
-        if options.job_count == 0 || options.machine_count == 0 {
-            exit_with_usage("there must be at least one job and one machine");
-        }
-        Some(options)
-    }
-}
-
-/// The usage of the example's options.
-const USAGE: &str = "Options:
-  --jobs <N>         The number of jobs to schedule [default: 20]
-  --machines <N>     The number of machines that process every job [default: 5]
-  --population <N>   The number of individuals in a generation [default: 100]
-  --generations <N>  The most generations to run [default: 3000]
-  --stagnation <N>   The generations without improvement that stop the run [default: 200]
-  --time <SECONDS>   The most seconds to run, which makes the result depend on the machine
-                     [default: no limit]
-  --seed <N>         The seed of the random number generator [default: 42]";
-
-/// Parses an option value, reporting usage and exiting with status 2 if it is missing or invalid.
-fn option_value<T: std::str::FromStr>(option: &str, value: Option<String>) -> T {
-    value
-        .and_then(|value| value.parse().ok())
-        .unwrap_or_else(|| exit_with_usage(&format!("{option} needs a valid value")))
-}
-
-/// Parses a number of seconds, reporting usage and exiting with status 2 if it is missing or is
-/// not a valid duration.
-fn seconds_value(option: &str, value: Option<String>) -> Duration {
-    Duration::try_from_secs_f64(option_value(option, value))
-        .unwrap_or_else(|_| exit_with_usage(&format!("{option} needs a valid number of seconds")))
-}
-
-/// Reports an input error with the available options, then exits with status 2.
-fn exit_with_usage(error: &str) -> ! {
-    eprintln!("{error}\n\n{USAGE}");
-    std::process::exit(2)
 }

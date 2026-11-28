@@ -57,8 +57,9 @@ cargo run --release --example curve_fitting
 ```
 
 Each file starts with the search setup in `main`, followed by the solution representation and
-model. Command-line parsing lives at the end. Use `--help` to see the problem sizes, search
-limits, and seed you can change:
+model. The examples share their command-line options and the layout of their report, in
+`examples/support`. Use `--help` to see the problem sizes, search limits, and seed you can
+change:
 
 ```sh
 cargo run --example one_max -- --help

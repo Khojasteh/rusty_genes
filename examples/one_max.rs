@@ -8,11 +8,11 @@
 // change, and score bit strings. The standard genetic algorithm chooses parents by tournaments
 // of three: draw three candidates and take the best.
 // Crossover joins parts of two parents. Mutation can flip each bit independently, so it can
-// introduce ones that neither parent has. Their probabilities stay fixed during the run.
+// introduce ones that neither parent has. The rates for invoking each operator stay fixed.
 //
 // Evolution starts with random bit strings, evaluates them, and breeds new generations. The
-// model supplies the optimum as a goal; a generation limit, and an optional time limit, also
-// stop unsuccessful searches.
+// model supplies the optimum as a goal; by default, a limit of 1000 generations or 200
+// generations without improvement, and an optional time limit, also stop unsuccessful searches.
 // The returned solution is the best found across all generations. Run it with:
 //
 //     cargo run --example one_max
@@ -21,21 +21,31 @@
 //
 //     cargo run --release --example one_max -- --bits 10000 --population 500
 
+// Reading the command line and printing the result are not part of RustyGenes, so the examples
+// share them in these modules.
+#[path = "support/report.rs"]
+mod report;
+#[path = "support/search_options.rs"]
+mod search_options;
+
+use report::Report;
 use rusty_genes::*;
-use std::{
-    hash::{Hash, Hasher},
-    time::Duration,
-};
+use search_options::{ProblemOption, SearchOptions};
+use std::hash::{Hash, Hasher};
 
 /// Configures the search, evolves random bit strings, and reports the best score found.
 fn main() -> Result<(), EvolutionError> {
-    let Some(Options {
-        genome_length,
-        population_size,
-        generation_limit,
-        time_limit,
-        seed,
-    }) = Options::parse()
+    // The values here are defaults; run the example with --help to list the options.
+    let mut genome_length = 100;
+    let Some(search) = SearchOptions::new()
+        .with_population_size(100)
+        .with_generations(1000)
+        .with_stagnation(200)
+        .parse(&mut [ProblemOption::new(
+            "--bits",
+            "The length of the genome",
+            &mut genome_length,
+        )])
     else {
         return Ok(());
     };
@@ -43,29 +53,36 @@ fn main() -> Result<(), EvolutionError> {
     // The population explores many solutions at once. The defaults use tournament selection
     // (pick the best of three random candidates), 80% crossover, and 10% mutation. These
     // probabilities apply to a whole candidate, not to each bit; the model defines the changes.
+    // Generation zero is the random, evaluated starting population. The progress callback
+    // observes it and each later generation before the limits below decide whether another
+    // generation is bred.
     let mut evolution = GeneticAlgorithm::new(OneMaxEvolutionModel)
-        .with_population_size(population_size)?
+        .with_population_size(search.population_size)?
         .into_evolution()
-        .with_seed(seed)
-        .with_generation_limit(generation_limit);
+        .with_seed(search.seed)
+        .with_progress(|state| {
+            report::progress(state, "most ones", state.fittest_so_far().score());
+        });
 
-    // Generation zero is the random, evaluated starting population. The limits let the next
-    // generation be bred until a budget is reached. The model's all-ones goal can stop the
-    // search sooner.
-    // A time limit is checked between generations, so it may be exceeded by one generation.
-    evolution.set_time_limit(time_limit);
+    // The run stops at the first limit it reaches: the number of generations, the number of
+    // generations without improvement, or the time, if one is given. Time is checked between
+    // generations, so a run can exceed its time limit.
+    // The model's all-ones goal can stop the search sooner, before the callback sees that
+    // generation.
+    evolution.set_generation_limit(Some(search.generations));
+    evolution.set_stagnation_limit(search.stagnation);
+    evolution.set_time_limit(search.time);
+
     let outcome = evolution.run(&genome_length)?;
 
     // The outcome keeps the best solution from the entire run, even if a later generation
     // loses it. Compare its count of ones with the known optimum, the genome length.
-    let state = outcome.state();
-    println!(
-        "Best score after {} generations: {} of {genome_length}",
-        state.generation(),
-        state.fittest_so_far().score()
-    );
-    println!("Stopped: {}", outcome.reason());
-    println!("Elapsed: {:.3} seconds", state.elapsed().as_secs_f64());
+    let best = outcome.state().fittest_so_far();
+    Report::new()
+        .section("Best bit string")
+        .row("Ones", format!("{} of {genome_length}", best.score()))
+        .run(&outcome)
+        .print();
     Ok(())
 }
 
@@ -184,71 +201,4 @@ impl EvolutionModel for OneMaxEvolutionModel {
         individual.score = one_bits as f64;
         Ok(())
     }
-}
-
-/// Problem size and search budget supplied on the command line.
-struct Options {
-    genome_length: usize,
-    population_size: usize,
-    generation_limit: usize,
-    time_limit: Option<Duration>,
-    seed: u64,
-}
-
-impl Options {
-    /// Reads overrides for the defaults, or returns None after printing --help.
-    fn parse() -> Option<Self> {
-        let mut options = Self {
-            genome_length: 100,
-            population_size: 100,
-            generation_limit: 200,
-            time_limit: None,
-            seed: 42,
-        };
-        let mut args = std::env::args().skip(1);
-        while let Some(option) = args.next() {
-            match option.as_str() {
-                "--bits" => options.genome_length = option_value(&option, args.next()),
-                "--population" => options.population_size = option_value(&option, args.next()),
-                "--generations" => options.generation_limit = option_value(&option, args.next()),
-                "--time" => options.time_limit = Some(seconds_value(&option, args.next())),
-                "--seed" => options.seed = option_value(&option, args.next()),
-                "--help" => {
-                    println!("{USAGE}");
-                    return None;
-                }
-                _ => exit_with_usage(&format!("unknown option {option}")),
-            }
-        }
-        Some(options)
-    }
-}
-
-/// The usage of the example's options.
-const USAGE: &str = "Options:
-  --bits <N>         The length of the genome [default: 100]
-  --population <N>   The number of individuals in a generation [default: 100]
-  --generations <N>  The most generations to run [default: 200]
-  --time <SECONDS>   The most seconds to run, which makes the result depend on the machine
-                     [default: no limit]
-  --seed <N>         The seed of the random number generator [default: 42]";
-
-/// Parses an option value, reporting usage and exiting with status 2 if it is missing or invalid.
-fn option_value<T: std::str::FromStr>(option: &str, value: Option<String>) -> T {
-    value
-        .and_then(|value| value.parse().ok())
-        .unwrap_or_else(|| exit_with_usage(&format!("{option} needs a valid value")))
-}
-
-/// Parses a number of seconds, reporting usage and exiting with status 2 if it is missing or is
-/// not a valid duration.
-fn seconds_value(option: &str, value: Option<String>) -> Duration {
-    Duration::try_from_secs_f64(option_value(option, value))
-        .unwrap_or_else(|_| exit_with_usage(&format!("{option} needs a valid number of seconds")))
-}
-
-/// Reports an input error with the available options, then exits with status 2.
-fn exit_with_usage(error: &str) -> ! {
-    eprintln!("{error}\n\n{USAGE}");
-    std::process::exit(2)
 }
