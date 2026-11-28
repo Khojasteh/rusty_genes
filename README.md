@@ -46,8 +46,10 @@ The examples each show a different representation and algorithm. Read them in th
 | Example | What you search for | What it teaches |
 | --- | --- | --- |
 | [OneMax][one_max] | A bit string with as many ones as possible | The basic GA loop, maximization, and a known goal |
+| Knapsack | A packing of valuable items within a capacity | Models built from closures, bit strings, and repair |
 | [Flow shop][flow_shop] | A job order with a short completion time | Permutations, minimization, and adaptive breeding rates |
 | [Curve fitting][curve_fitting] | Four parameters that fit noisy measurements | Real-valued genomes, custom operators, and diversity-guided search |
+| Batched sphere | Coordinates close to the origin | Batch evaluation, real-valued mutation, and repeated genomes |
 
 For the larger examples, use a release build:
 
