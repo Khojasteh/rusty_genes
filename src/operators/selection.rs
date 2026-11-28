@@ -758,17 +758,23 @@ impl<I: Individual> SelectionMechanism<I> for ElitistSelection {
         _: usize,
     ) -> Box<dyn Sampler<'a, I> + 'a> {
         let selection_bound = interpolate_usize(0, population.len(), self.ratio);
-        let tied = |i: usize| population[i].score() == population[selection_bound].score();
-        let mut tied_start = selection_bound;
-        let mut tied_end = selection_bound;
-        if selection_bound > 0 && tied(selection_bound - 1) {
-            while tied_start > 0 && tied(tied_start - 1) {
-                tied_start -= 1;
+        let (tied_start, tied_end) = if selection_bound > 0 {
+            let previous_score = population[selection_bound - 1].score();
+            let score = population[selection_bound].score();
+            if previous_score == score {
+                (
+                    population[..selection_bound]
+                        .partition_point(|individual| individual.score() != score),
+                    selection_bound
+                        + population[selection_bound..]
+                            .partition_point(|individual| individual.score() == score),
+                )
+            } else {
+                (selection_bound, selection_bound)
             }
-            while tied_end < population.len() && tied(tied_end) {
-                tied_end += 1;
-            }
-        }
+        } else {
+            (selection_bound, selection_bound)
+        };
         Box::new(ElitistSampler {
             population,
             indices: uniform_indices(selection_bound..population.len()),
