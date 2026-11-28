@@ -511,6 +511,39 @@ fn others_are_equally_likely_when_a_selector_selects_only_the_excluded_individua
 }
 
 #[test]
+fn boltzmann_preserves_conditional_weights_when_the_fittest_dominates() {
+    let selector = BoltzmannSelection::new(1.0, 1.0).unwrap();
+    let runner_up_probability = 1.0 / (1.0 + (-1.0_f64).exp());
+    for (objective, sign) in [(Objective::Maximize, 1.0), (Objective::Minimize, -1.0)] {
+        // Relative to the fittest, the remaining weights are subnormal or round to zero.
+        for best in [745.0, 1000.0] {
+            let population = weighted_population(&[0.0, sign, sign * best], objective);
+            let sampler = selector.sampler(&population, 0);
+            let observed = observed_other_probabilities(&*sampler, 2);
+            let expected = [1.0 - runner_up_probability, runner_up_probability, 0.0];
+            assert_probabilities(&observed, |index| expected[index]);
+        }
+    }
+}
+
+#[test]
+fn roulette_preserves_conditional_weights_when_the_fittest_dominates() {
+    let selector = RouletteWheelSelection::new();
+    for (objective, sign) in [(Objective::Maximize, 1.0), (Objective::Minimize, -1.0)] {
+        for (unit, best) in [(f64::from_bits(1), 1.0), (f64::MIN_POSITIVE, f64::MAX)] {
+            let population = weighted_population(
+                &[0.0, sign * unit, sign * 2.0 * unit, sign * best],
+                objective,
+            );
+            let sampler = selector.sampler(&population, 0);
+            let observed = observed_other_probabilities(&*sampler, 3);
+            let expected = [0.0, 1.0 / 3.0, 2.0 / 3.0, 0.0];
+            assert_probabilities(&observed, |index| expected[index]);
+        }
+    }
+}
+
+#[test]
 fn large_tournaments_preserve_conditional_selection_probabilities() {
     for (objective, sign) in [(Objective::Maximize, 1.0), (Objective::Minimize, -1.0)] {
         for (scores, expected) in [

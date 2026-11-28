@@ -252,6 +252,7 @@ impl WeightedIndex {
 struct WeightedSampler<'a, I: Individual> {
     population: &'a Population<I>,
     weights: WeightedIndex,
+    without_fittest: Option<WeightedIndex>,
 }
 
 impl<'a, I: Individual> WeightedSampler<'a, I> {
@@ -263,6 +264,26 @@ impl<'a, I: Individual> WeightedSampler<'a, I> {
         Box::new(Self {
             population,
             weights: WeightedIndex::new(weights),
+            without_fittest: None,
+        })
+    }
+
+    /// Creates a sampler from a weight builder that scales scores using the given slice.
+    fn boxed_from_scores(
+        population: &'a Population<I>,
+        build_weights: impl Fn(&[I]) -> WeightedIndex,
+    ) -> Box<dyn Sampler<'a, I> + 'a> {
+        let fittest = population.len() - 1;
+        let weights = build_weights(population);
+        // If the remaining cumulative weight is subnormal or zero, the fittest score
+        // has cost the other weights precision. Rescale those scores on their own.
+        let without_fittest = (fittest > 1
+            && weights.cumulative_weights[fittest - 1] < f64::MIN_POSITIVE)
+            .then(|| build_weights(&population[..fittest]));
+        Box::new(Self {
+            population,
+            weights,
+            without_fittest,
         })
     }
 }
@@ -286,6 +307,12 @@ impl<'a, I: Individual> Sampler<'a, I> for WeightedSampler<'a, I> {
         }
         if excluded >= self.population.len() {
             return Some(self.select(rng));
+        }
+        if excluded == self.population.len() - 1 {
+            if let Some(weights) = &self.without_fittest {
+                let index = weights.sample(rng);
+                return Some((index, &self.population[index]));
+            }
         }
         let index = self.weights.sample_other(rng, excluded);
         Some((index, &self.population[index]))
@@ -496,18 +523,17 @@ impl<I: Individual> SelectionMechanism<I> for RouletteWheelSelection {
     ) -> Box<dyn Sampler<'a, I> + 'a> {
         let objective = population.objective();
         let offset = objective.as_maximized(population[0].score()).min(0.0);
-        let best = objective.as_maximized(population.fittest().score());
-        let factor = if (best - offset).is_infinite() {
-            0.5
-        } else {
-            1.0
-        };
-        WeightedSampler::boxed(
-            population,
-            population
-                .iter()
-                .map(move |i| objective.as_maximized(i.score()) * factor - offset * factor),
-        )
+        WeightedSampler::boxed_from_scores(population, |individuals| {
+            let best = objective.as_maximized(individuals[individuals.len() - 1].score());
+            let factor = if (best - offset).is_infinite() {
+                0.5
+            } else {
+                1.0
+            };
+            WeightedIndex::new(individuals.iter().map(|individual| {
+                objective.as_maximized(individual.score()) * factor - offset * factor
+            }))
+        })
     }
 }
 
@@ -522,8 +548,9 @@ impl<I: Individual> SelectionMechanism<I> for RouletteWheelSelection {
 ///
 /// A population of generation zero, the first of a run, is selected from at the initial
 /// temperature, and the temperature is multiplied by the cooling rate once for each later
-/// generation, bounded to the positive finite `f64` range. The weights are computed relative to
-/// the fittest individual, so they cannot overflow at any temperature.
+/// generation, bounded to the positive finite `f64` range. Weights are scaled relative to
+/// the fittest individual. If excluding that individual leaves weights too small to sample
+/// accurately, selection recomputes them relative to the fittest remaining individual.
 #[derive(Debug)]
 pub struct BoltzmannSelection {
     initial_temperature: f64,
@@ -633,11 +660,10 @@ impl<I: Individual> SelectionMechanism<I> for BoltzmannSelection {
         // Subtracting the best score gives non-positive exponents in either direction.
         let temperature = self.temperature_at(generation);
         let objective = population.objective();
-        let best = objective.as_maximized(population.fittest().score());
-        WeightedSampler::boxed(
-            population,
-            population.iter().map(move |i| {
-                let score = objective.as_maximized(i.score());
+        WeightedSampler::boxed_from_scores(population, |individuals| {
+            let best = objective.as_maximized(individuals[individuals.len() - 1].score());
+            WeightedIndex::new(individuals.iter().map(|individual| {
+                let score = objective.as_maximized(individual.score());
                 let difference = score - best;
                 let exponent = if difference.is_finite() {
                     difference / temperature
@@ -645,8 +671,8 @@ impl<I: Individual> SelectionMechanism<I> for BoltzmannSelection {
                     score / temperature - best / temperature
                 };
                 exponent.exp()
-            }),
-        )
+            }))
+        })
     }
 }
 
