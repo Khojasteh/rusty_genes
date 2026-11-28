@@ -3,6 +3,195 @@
 All notable changes to RustyGenes are documented in this file. The format is based on
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## [0.4.0] - 2026-11-29
+
+This release extends the library beyond permutations and lets models do more of the work that
+real problems need:
+
+- Models can repair candidates before scoring, score a whole generation in one batch, and
+  report evaluation failures.
+- `ScoredGenome` and `GenomeModel` define a model from closures, without writing an individual
+  type.
+- Binary and real-valued genomes get positional crossover and mutation operators of their own.
+- Runs can start from a factory that reads the model's own data, and populations can keep
+  repeated genomes.
+
+Code written for 0.3 needs changes where an entry is marked **Breaking**. Seeded runs follow
+different trajectories than in 0.3.
+
+### Added
+
+- `ScoredGenome<G>` pairs a genome with its cached score. Equality and hashing use only the
+  genome, and mutable access through `ScoredGenome::genome_mut` marks the score as not evaluated.
+  `GenomeModel` builds a model from evaluation, crossover, mutation, and optional repair
+  closures that can borrow problem data. With `GenomeModel::batched`, one evaluator reads the
+  ordered genomes through a read-only `Genomes` view and writes one score per genome. A
+  batch-only model can use this evaluator for single candidates as well.
+- `Evolution::run_with` creates the starting candidates with a factory that receives the model,
+  already reset by `start_run`, a slot index, and a random generator for that slot. The factory
+  can fail, and the individual type need not implement `RandomIndividual`.
+- `EvolutionModel::repair` restores problem constraints before evaluation: for starting
+  candidates, and for offspring after mutation and local improvement.
+- `EvolutionModel::evaluate_batch` scores the starting candidates and the offspring of each
+  generation as one ordered batch. The default evaluates them in parallel; override it for a
+  serial simulator, a vectorized objective, or a batched service. `Batch` exposes candidates
+  for inspection and updates in place. Keep candidates in their original positions to preserve
+  their parent indices.
+- `EvolutionError::Evaluation` and `EvolutionError::Initialization`, created by
+  `EvolutionError::evaluation` and `EvolutionError::initialization`, report that scoring or
+  creating a candidate could not be performed, as distinct from an infeasible solution.
+- `Reproduction::breed_unevaluated`, `Candidate::individual_mut`, and `Candidate::into_parts`
+  let a custom pipeline breed candidates, evaluate them itself, and keep their parent indices.
+- `Duplicates` chooses whether populations and generations keep one copy of each genome
+  (`Deny`, the default) or every valid occurrence (`Allow`). An algorithm's `with_duplicates`
+  sets it for its runs, and a custom algorithm returns it from `EvolutionAlgorithm::duplicates`.
+  `Population::with_options` takes it for a standalone population, and
+  `Population::next_generation` creates a generation under the population's rule. Under
+  `Allow`, repeated genomes occupy separate places and count separately in selection and
+  statistics. The built-in survival policies carry each population member forward at most once.
+  `Generation::insert_member` records the source population index, and
+  `Generation::member_index` retrieves it. Use these methods in custom elitism and survival
+  code to distinguish members with identical genomes and scores.
+- `PositionalCrossoverStrategy` combines parents position by position and accepts any `Clone`
+  genes, such as bits and real values: `SinglePoint`, and `Uniform`, which chooses each gene
+  from either parent and is also available as `uniform_crossover`.
+- `BinaryMutationStrategy` varies `bool` genomes: `BitFlip` flips each bit with probability
+  `1 / length`, `FlipOneBit` flips one bit, `FlipKBits` flips exactly `k` distinct bits, and
+  `SwapOppositeBits` exchanges a `true` and a `false` bit, keeping the number of `true` bits.
+  `FlipKBits` panics when `k` exceeds the length of the genome.
+  They are also available as `bit_flip_mutation`, which takes the probability,
+  `flip_one_bit_mutation`, `flip_k_bits_mutation`, and `swap_opposite_bits_mutation`.
+- `Bounds` holds one closed interval per dimension of a real-valued genome, such as
+  `-1.0..=1.0`. `Bounds::new` returns `InvalidParameter` for an interval with a
+  non-finite endpoint or a lower endpoint above its upper endpoint, so the mutations that take
+  bounds need not check them again.
+- `RealMutationStrategy` varies `f64` genomes within their `Bounds`, changing each dimension
+  with probability `1 / length`: `UniformReset` resamples the value within its interval,
+  `UniformPerturbation` adds a bounded uniform step, `Polynomial` applies bounded polynomial
+  mutation, and `Gaussian` adds normal noise clamped to the interval. The functions
+  `uniform_reset_mutation`, `uniform_perturbation_mutation`, `polynomial_mutation`, and
+  `gaussian_mutation` take the probability. They require one finite value per interval.
+  Debug assertions check finiteness. All builds reject a length mismatch or an invalid step
+  fraction, distribution index, or standard deviation with a panic. The strategies own their
+  bounds so a model can keep one as a field. The functions borrow them.
+- `CategoricalMutationStrategy` varies genomes whose genes take values from a finite set, such
+  as categories or integer codes: `Duplicate` copies one gene over another, as
+  `duplicate_mutation` does, and `RandomReset` replaces each gene with probability `1 / length`
+  by a value drawn from the allowed values, which the strategy owns. `random_reset_mutation`
+  borrows the values and takes the probability. Without values, both leave the genome
+  unchanged, as a probability of zero does.
+- The per-gene mutation functions skip every gene and draw no random numbers when the
+  probability is zero, negative, or NaN. A probability of 1.0 or more selects every gene for
+  mutation. A reset may draw the value the gene already holds.
+- A knapsack example builds a constrained binary model from closures with repair, and a batched
+  sphere example evaluates real-valued genomes in batches and keeps repeated genomes.
+- The crate documentation explains how a genetic algorithm works with a runnable eight queens
+  example, and guides the choice of representation, operators, algorithm, and extension points.
+  `ARCHITECTURE.md` describes the responsibilities of the components, the steps of a run, and
+  their invariants.
+
+### Changed
+
+- **Breaking:** `EvolutionModel::evaluate` receives a random generator, `&mut Rng`, for
+  stochastic scoring and returns `Result<(), EvolutionError>`. An error stops the run before
+  survival or population replacement, and the run returns the error instead of an `Outcome`;
+  effects outside the library are not undone. An infeasible solution should still receive a
+  score that makes it invalid, such as `f64::NAN`.
+- **Breaking:** `EvolutionAlgorithm::evaluate_initial` receives the `Rng` of the run and returns
+  a result, and `EvolutionAlgorithm::generate_offspring`, `Reproduction::breed`, and
+  `Reproduction::breed_into` return results.
+- **Breaking:** An `Evolution` holds the limits and the progress callback of its runs, as it
+  holds the seed. `with_generation_limit`, `with_stagnation_limit`, and `with_time_limit` set
+  the limits, each with a getter and a `set_` method that takes an `Option`, as `set_seed` does.
+  `with_progress` sets an optional callback, which returns `()` to let the run continue, or a
+  `ControlFlow` that can stop it. `run`, `run_with`, `evolve_individual`, and
+  `evolve_population` no longer take a callback: replace
+  `evolution.run(&args, |state| Limits::new().generations(100).check(state))` with
+  `evolution.with_generation_limit(100).run(&args)`. The runner checks the model's goal, calls
+  the progress callback, then checks the limits. `Limits` remains for runners that advance a
+  `RunState` themselves.
+- **Breaking:** A constructor or setter that validates its parameters returns the new
+  `InvalidParameter` error instead of `EvolutionError`: `FixedRates::new`, the `new` and `set_`
+  methods of the selection mechanisms, `SelectionStrategy::validate` and `create_selector`, the
+  algorithms' `with_` methods, `Bounds::new`, and `GenomeModel::with_goal`, which checks the
+  goal when it is set. `Population::new`, `with_objective`, `with_options`, `replace`, and
+  `advance` return the new `EmptyPopulation` error. `EvolutionError` remains the error of runs:
+  both errors convert into it, so `?` passes them on. Match the tuple variant as
+  `EvolutionError::InvalidParameter(error)`. `Population::try_from` also returns
+  `EmptyPopulation`, and `RunState::advance` returns the error type of its replacement function.
+- **Breaking:** A model whose `goal_score` is not finite makes a run panic, instead of returning
+  `EvolutionError::InvalidParameter`.
+- **Breaking:** The algorithms hold their own settings. `GeneticAlgorithm::new`,
+  `AdaptiveGeneticAlgorithm::new`, and `DiversityGuidedGeneticAlgorithm::new` take only the
+  model and return the algorithm with default settings, instead of a `Result`. Each setting has a
+  getter and a `with_` method, such as `with_population_size`, which returns the changed
+  algorithm or `InvalidParameter` for a value outside its range. An invalid value
+  is therefore reported where it is set, and the settings can be chained.
+  `DiversityGuidedGeneticAlgorithm::with_diversity_thresholds` sets the low and high thresholds
+  together.
+- **Breaking:** The algorithms and `Reproduction` take the parent selection mechanism and the
+  survival policy as type parameters, `S` and `V`, instead of boxing them. The defaults are the
+  previous defaults: tournament selection for `GeneticAlgorithm` and
+  `DiversityGuidedGeneticAlgorithm`, roulette-wheel selection for `AdaptiveGeneticAlgorithm`, and
+  `FamilyCompetition` for all three. `with_selector` and `with_survival` replace them on an
+  algorithm or a `Reproduction` and return it with the new type. `Reproduction::selector` returns
+  the mechanism itself, and `Reproduction::survival` returns the policy. A boxed mechanism or
+  policy, such as the one `SelectionStrategy::create_selector` creates, implements
+  `SelectionMechanism` or `SurvivalPolicy`, so one chosen at run time can still be used.
+  `Reproduction::breed`, `breed_unevaluated`, and `breed_into` are generic over the individual
+  type.
+- **Breaking:** `Generation::new` takes the `Duplicates` rule of the generation as its second
+  argument. `Population::next_generation` creates a generation under the population's rule.
+- Offspring are evaluated together after the whole generation has been bred, improved, and
+  repaired, rather than one by one as each is bred. When several evaluations fail, the default
+  evaluator finishes them all and returns the error of the earliest candidate.
+- `Limits::check` measures elapsed time when called, so time spent in the progress callback
+  counts toward the limit before another generation is bred. `RunState::elapsed` still reports
+  the time recorded when the current population was formed.
+- **Seeded runs follow different trajectories** than in 0.3, even with deterministic evaluators,
+  because evaluation and survival use random streams of their own. A seeded run still gives the
+  same result on any number of threads with the same version, inputs, deterministic hooks, and
+  stopping decisions.
+- `PermutationMutationStrategy::mutate`, `single_point_crossover`, and `duplicate_mutation`
+  accept genes that are `Clone` rather than requiring `Copy`.
+- `Rng::random_range` accepts any `usize` range that `rand` can sample, such as `a..=b` and
+  `..n`, not only `a..b`.
+- Elitist selection uses binary searches to find ties at the selection cutoff. The Criterion
+  suite now also covers selection, population and generation storage, reproduction, batch
+  evaluation, and edge cases.
+- The flow shop and curve fitting examples create their starting candidates with
+  `Evolution::run_with` from the problem data that their models hold.
+- Every example accepts the same search options: `--population`, `--generations`,
+  `--stagnation`, `--time`, and `--seed`.
+- Every example reports its run in the same layout: the best score at generation zero and every
+  hundredth generation, then the best solution found and a `Run` section with the number of
+  generations, why the run stopped, and the elapsed time.
+
+### Fixed
+
+- Roulette-wheel and Boltzmann selection retain the relative chances of the remaining
+  parents when excluding the fittest individual leaves their weights too small to sample
+  accurately.
+- `common_neighbors` matches an edge between genes that `partial_cmp` cannot order with its
+  reverse, so common partition crossover finds the chains that two genomes of such genes share
+  when the second genome traverses them in the other direction.
+
+### Removed
+
+- **Breaking:** `GeneticAlgorithmParameters`, `AdaptiveGeneticAlgorithmParameters`,
+  `DiversityGuidedGeneticAlgorithmParameters`, and the algorithms' `parameters` methods. Set
+  the values with the algorithms' `with_` methods.
+- **Breaking:** The algorithms' `reproduction_mut` methods, `Reproduction::set_selector`,
+  `Reproduction::set_survival`, and `Reproduction::from_strategy`. Use `with_selector` and
+  `with_survival`, and `Reproduction::new(strategy.create_selector()?)` for a
+  `SelectionStrategy`.
+- **Breaking:** `CrossoverStrategy`. Use `PermutationCrossoverStrategy` for `CommonPartition`,
+  `Successor`, `EdgeRecombination`, `PartiallyMapped`, `Order`, and `Cycle`, including
+  `crossover_with_repetition`, and `PositionalCrossoverStrategy` for `SinglePoint`.
+- **Breaking:** `MutationStrategy`. Use `PermutationMutationStrategy` for `Swap`, `Scramble`,
+  `Inversion`, and `Insertion`, and call `duplicate_mutation` in place of
+  `MutationStrategy::Duplicate`, which does not preserve permutations.
+
 ## [0.3.0] - 2026-10-21
 
 This release rewrites much of the library, replacing nearly half of the lines of 0.2, to make
@@ -415,6 +604,7 @@ random number generator.
 - Swap, scramble, inversion, insertion, and duplicate mutation.
 - An implementation of the OneMax problem.
 
+[0.4.0]: https://github.com/Khojasteh/rusty_genes/compare/v0.3.0...v0.4.0
 [0.3.0]: https://github.com/Khojasteh/rusty_genes/compare/v0.2.0...v0.3.0
 [0.2.0]: https://github.com/Khojasteh/rusty_genes/compare/v0.1.3...v0.2.0
 [0.1.3]: https://github.com/Khojasteh/rusty_genes/compare/v0.1.2...v0.1.3
