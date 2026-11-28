@@ -56,30 +56,28 @@ fn main() -> Result<(), EvolutionError> {
     let mut evolution = AdaptiveGeneticAlgorithm::new(model)
         .with_population_size(population_size)?
         .into_evolution()
-        .with_seed(seed);
+        .with_seed(seed)
+        .with_progress(|state| {
+            if state.generation() % 100 == 0 {
+                println!(
+                    "Generation {:4}: shortest makespan {} minutes",
+                    state.generation(),
+                    state.fittest_so_far().score()
+                );
+            }
+        });
 
     // We have no known optimum to use as a goal. Stagnation means that the best score of the
     // entire run has not improved for this many generations; it does not prove optimality.
     // The generation limit is a second stopping rule. The optional time budget is checked
     // between generations, so a generation can run past it.
-    let mut limits = Limits::new()
-        .generations(generation_limit)
-        .stagnation(stagnation_limit);
-    if let Some(time_limit) = time_limit {
-        limits = limits.time(time_limit);
-    }
+    evolution.set_generation_limit(Some(generation_limit));
+    evolution.set_stagnation_limit(Some(stagnation_limit));
+    evolution.set_time_limit(time_limit);
     // `run` asks Schedule::new_random for the initial orders and evaluates them as generation
-    // zero. The callback reports progress and decides whether another generation may be bred.
-    let outcome = evolution.run(&job_count, |state| {
-        if state.generation() % 100 == 0 {
-            println!(
-                "Generation {:4}: shortest makespan {} minutes",
-                state.generation(),
-                state.fittest_so_far().score()
-            );
-        }
-        limits.check(state)
-    })?;
+    // zero. The callback reports progress, and the limits decide whether another generation
+    // may be bred.
+    let outcome = evolution.run(&job_count)?;
 
     // Report the best order from any generation, alongside a bound rather than a known optimum.
     let state = outcome.state();

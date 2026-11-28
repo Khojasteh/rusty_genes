@@ -10,7 +10,7 @@ use super::*;
 /// offspring by a [`Reproduction`], which selects parents by the mechanism `S` and chooses
 /// survivors by the policy `V`; [`with_selector`](GeneticAlgorithm::with_selector) and
 /// [`with_survival`](GeneticAlgorithm::with_survival) replace them. Stopping belongs to the
-/// model's goal and the progress callback supplied to [`Evolution`].
+/// model's goal and to the limits and progress callback of the [`Evolution`].
 ///
 /// For rates that depend on each candidate's parents, see [`AdaptiveGeneticAlgorithm`]. For
 /// switching between crossover and mutation according to genome diversity, see
@@ -29,11 +29,11 @@ use super::*;
 ///     .with_crossover_rate(0.7)?
 ///     .with_mutation_rate(0.2)?
 ///     .with_selector(LinearSelection::new(1.25)?)
-///     .into_evolution();
+///     .into_evolution()
+///     .with_generation_limit(200);
 ///
-/// let limits = Limits::new().generations(200);
 /// let solution = ga
-///     .run(&ONE_MAX_LENGTH, |state| limits.check(state))?
+///     .run(&ONE_MAX_LENGTH)?
 ///     .into_fittest_so_far();
 ///
 /// println!("Best score: {} of {}", solution.score(), ONE_MAX_LENGTH);

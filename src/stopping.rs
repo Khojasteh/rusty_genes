@@ -5,7 +5,8 @@ use std::{fmt, ops::ControlFlow, time::Duration};
 ///
 /// The run stops with [`GoalReached`](StopReason::GoalReached) when it reaches the model's
 /// [goal](EvolutionModel::goal_score), and otherwise with the reason its progress callback
-/// gives, such as one of [`Limits`].
+/// gives, or with the reason of the limit it reaches, such as
+/// [`GenerationLimit`](StopReason::GenerationLimit).
 #[derive(Debug, Clone, PartialEq, Eq)]
 #[non_exhaustive]
 pub enum StopReason {
@@ -44,34 +45,33 @@ impl fmt::Display for StopReason {
 
 /// Limits on a run, which stop it as soon as one of them is reached.
 ///
-/// A limit that is not set does not stop the run. [`check`](Limits::check) decides for a
-/// progress callback whether the run continues, and why it stops.
+/// A limit that is not set does not stop the run. An [`Evolution`] keeps the limits set by its
+/// `with_` methods, such as [`Evolution::with_generation_limit`], and checks them with
+/// [`check`](Limits::check). A custom runner that advances a [`RunState`] itself can check
+/// limits in the same way.
 ///
 /// # Example
-/// Runs the genetic algorithm on the model of the [OneMax example] until it finds the best
-/// solution, or for at most 500 generations, 50 of them without improvement.
 /// ```
 /// # mod one_max { include!("../examples/one_max.rs"); }
 /// # use one_max::*;
 /// use rusty_genes::*;
+/// use std::ops::ControlFlow;
 ///
-/// let limits = Limits::new().generations(500).stagnation(50);
-/// let mut evolution = GeneticAlgorithm::new(OneMaxEvolutionModel)
-///     .into_evolution()
-///     .with_seed(42);
+/// let mut individual = OneMax::from(vec![true]);
+/// OneMaxEvolutionModel.evaluate(&mut individual);
+/// // The state of a run that has not bred a generation yet.
+/// let state = RunState::new(Population::new(vec![individual])?);
 ///
-/// let outcome = evolution.run(&50, |state| limits.check(state))?;
-/// assert!(outcome.state().generation() <= 500);
-/// println!("Stopped after {} generations: {}", outcome.state().generation(), outcome.reason());
+/// let limits = Limits::new().generations(10).stagnation(0);
+/// assert_eq!(limits.check(&state), ControlFlow::Break(StopReason::StagnationLimit));
+/// assert_eq!(Limits::new().generations(10).check(&state), ControlFlow::Continue(()));
 /// # Ok::<(), EvolutionError>(())
 /// ```
-///
-/// [OneMax example]: https://github.com/Khojasteh/rusty_genes/blob/master/examples/one_max.rs
 #[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
 pub struct Limits {
-    generations: Option<usize>,
-    stagnation: Option<usize>,
-    time: Option<Duration>,
+    pub(crate) generations: Option<usize>,
+    pub(crate) stagnation: Option<usize>,
+    pub(crate) time: Option<Duration>,
 }
 
 impl Limits {
@@ -94,11 +94,10 @@ impl Limits {
         self
     }
 
-    /// Stops the run once it has taken at least `duration`, as measured by
-    /// [`RunState::elapsed`].
+    /// Stops the run when [`check`](Self::check) observes at least `duration` since it started.
     ///
-    /// How many generations fit in the time depends on the speed of the machine, so a run that
-    /// this limit stops is not reproducible from its seed.
+    /// [`Evolution`] checks time between generations, so the run can exceed this duration.
+    /// The number of generations that fit in the budget depends on runtime performance.
     pub fn time(mut self, duration: Duration) -> Self {
         self.time = Some(duration);
         self
@@ -107,8 +106,12 @@ impl Limits {
     /// Returns [`ControlFlow::Break`] with the reason of the limit that `state` reaches, or
     /// [`ControlFlow::Continue`] if it reaches none.
     ///
+    /// The time limit uses the current time since the run started. [`RunState::elapsed`] gives
+    /// the time recorded when the current population was formed.
+    ///
     /// When `state` reaches several limits, the generation limit is reported before the
     /// stagnation limit, and that before the time limit.
+    #[inline]
     pub fn check<I: Individual>(&self, state: &RunState<I>) -> ControlFlow<StopReason> {
         if self
             .generations
@@ -122,11 +125,41 @@ impl Limits {
             ControlFlow::Break(StopReason::StagnationLimit)
         } else if self
             .time
-            .is_some_and(|duration| state.elapsed() >= duration)
+            .is_some_and(|duration| state.current_elapsed() >= duration)
         {
             ControlFlow::Break(StopReason::TimeLimit)
         } else {
             ControlFlow::Continue(())
+        }
+    }
+}
+
+/// What a progress callback set by [`Evolution::with_progress`] returns: `()` to let the run
+/// continue, or a [`ControlFlow`] that can stop it with a [`StopReason`].
+///
+/// This trait is implemented only for these two types.
+pub trait ProgressOutcome: sealed::ProgressOutcome {}
+
+impl ProgressOutcome for () {}
+
+impl ProgressOutcome for ControlFlow<StopReason> {}
+
+mod sealed {
+    use super::*;
+
+    pub trait ProgressOutcome {
+        fn into_control_flow(self) -> ControlFlow<StopReason>;
+    }
+
+    impl ProgressOutcome for () {
+        fn into_control_flow(self) -> ControlFlow<StopReason> {
+            ControlFlow::Continue(())
+        }
+    }
+
+    impl ProgressOutcome for ControlFlow<StopReason> {
+        fn into_control_flow(self) -> ControlFlow<StopReason> {
+            self
         }
     }
 }

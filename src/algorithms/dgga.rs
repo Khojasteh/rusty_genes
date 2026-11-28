@@ -97,7 +97,7 @@ where
 /// survivors by the policy `V`; [`with_selector`](DiversityGuidedGeneticAlgorithm::with_selector)
 /// and [`with_survival`](DiversityGuidedGeneticAlgorithm::with_survival) replace them. Both apply
 /// in both phases, unlike in Ursem's algorithm, whose exploration applies no selection. Stopping
-/// belongs to the model's goal and the progress callback supplied to [`Evolution`].
+/// belongs to the model's goal and to the limits and progress callback of the [`Evolution`].
 ///
 /// # Discrete genomes
 /// Populations remove duplicate genomes. Several distinct real-valued genomes can lie
@@ -140,11 +140,11 @@ where
 /// let mut evolution = DiversityGuidedGeneticAlgorithm::new(OneMaxEvolutionModel)
 ///     .with_diversity_thresholds(0.15, 0.25)?
 ///     .with_selector(TournamentSelection::new(4)?)
-///     .into_evolution();
+///     .into_evolution()
+///     .with_generation_limit(200);
 ///
-/// let limits = Limits::new().generations(200);
 /// let solution = evolution
-///     .run(&ONE_MAX_LENGTH, |state| limits.check(state))?
+///     .run(&ONE_MAX_LENGTH)?
 ///     .into_fittest_so_far();
 ///
 /// println!("Best score: {} of {}", solution.score(), ONE_MAX_LENGTH);

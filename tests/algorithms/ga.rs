@@ -66,11 +66,9 @@ fn a_custom_selector_is_retained_between_runs() {
         .and_then(|algorithm| algorithm.with_mutation_rate(0.0))
         .unwrap()
         .with_selector(CountingSelector(selections.clone()));
-    let mut evolution = algorithm.into_evolution();
+    let mut evolution = algorithm.into_evolution().with_generation_limit(3);
     for run in 1..=2 {
-        evolution
-            .run(&vec![false], |s| Limits::new().generations(3).check(s))
-            .unwrap();
+        evolution.run(&vec![false]).unwrap();
         assert_eq!(selections.load(Ordering::Relaxed), run * 12);
     }
 }

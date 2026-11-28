@@ -527,7 +527,6 @@ pub fn benchmark_evolution<M: Measurement>(
             .extend((0..population_size).map(|_| OneMax::new_random(&genome_length, &mut rng)));
     }
 
-    let limits = Limits::new().generations(generations);
     group.sample_size(20);
 
     group.bench_function("GA", |b| {
@@ -535,10 +534,11 @@ pub fn benchmark_evolution<M: Measurement>(
             .with_population_size(population_size)
             .unwrap()
             .into_evolution()
-            .with_seed(0);
+            .with_seed(0)
+            .with_generation_limit(generations);
         b.iter_batched(
             || initial_population.clone(),
-            |individuals| evolution.evolve_population(individuals, |state| limits.check(state)),
+            |individuals| evolution.evolve_population(individuals),
             BatchSize::SmallInput,
         );
     });
@@ -548,10 +548,11 @@ pub fn benchmark_evolution<M: Measurement>(
             .with_population_size(population_size)
             .unwrap()
             .into_evolution()
-            .with_seed(0);
+            .with_seed(0)
+            .with_generation_limit(generations);
         b.iter_batched(
             || initial_population.clone(),
-            |individuals| evolution.evolve_population(individuals, |state| limits.check(state)),
+            |individuals| evolution.evolve_population(individuals),
             BatchSize::SmallInput,
         );
     });
@@ -564,15 +565,16 @@ pub fn benchmark_evolution<M: Measurement>(
             .and_then(|dgga| dgga.with_diversity_thresholds(0.35, 0.4))
             .unwrap()
             .into_evolution()
-            .with_seed(0);
+            .with_seed(0)
+            .with_generation_limit(generations);
         // Every run starts by exploiting, so a run that ends exploring has been through both.
         evolution
-            .evolve_population(initial_population.clone(), |state| limits.check(state))
+            .evolve_population(initial_population.clone())
             .unwrap();
         assert!(evolution.algorithm().is_exploring());
         b.iter_batched(
             || initial_population.clone(),
-            |individuals| evolution.evolve_population(individuals, |state| limits.check(state)),
+            |individuals| evolution.evolve_population(individuals),
             BatchSize::SmallInput,
         );
     });

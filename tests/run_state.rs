@@ -109,14 +109,20 @@ fn a_failed_advance_leaves_the_state_unchanged() {
 }
 
 #[test]
-fn elapsed_time_is_that_of_the_current_generation() {
+fn time_limits_use_the_clock_between_generation_snapshots() {
     let mut state = state(vec![mock(1, 1.0)], Objective::Maximize);
     let first = state.elapsed();
-    std::thread::sleep(Duration::from_millis(5));
+    let delay = Duration::from_millis(5);
+    let limit = first + delay;
+    std::thread::sleep(delay);
     assert_eq!(state.elapsed(), first);
+    assert_eq!(
+        Limits::new().time(limit).check(&state),
+        ControlFlow::Break(StopReason::TimeLimit)
+    );
 
     advance(&mut state, vec![mock(2, 1.0)]);
-    assert!(state.elapsed() >= first + Duration::from_millis(5));
+    assert!(state.elapsed() >= limit);
 }
 
 #[test]

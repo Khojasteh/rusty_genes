@@ -72,30 +72,28 @@ fn main() -> Result<(), EvolutionError> {
     let mut evolution = DiversityGuidedGeneticAlgorithm::new(model)
         .with_population_size(population_size)?
         .into_evolution()
-        .with_seed(seed);
+        .with_seed(seed)
+        .with_progress(|state| {
+            if state.generation() % 100 == 0 {
+                println!(
+                    "Generation {:4}: smallest error {:.4}",
+                    state.generation(),
+                    state.fittest_so_far().score()
+                );
+            }
+        });
 
     // An exact fit is not expected for noisy data. Stagnation counts generations since the
     // best error of the entire run last decreased. This limits effort without improvement,
     // without proving that the best fit has been found. Also cap generations, and optionally time.
     // Time is checked between generations, so a generation can run past the budget.
-    let mut limits = Limits::new()
-        .generations(generation_limit)
-        .stagnation(stagnation_limit);
-    if let Some(time_limit) = time_limit {
-        limits = limits.time(time_limit);
-    }
+    evolution.set_generation_limit(Some(generation_limit));
+    evolution.set_stagnation_limit(Some(stagnation_limit));
+    evolution.set_time_limit(time_limit);
     // `run` samples starting parameters inside the bounds and evaluates them as generation
-    // zero. The callback reports progress and decides whether another generation may be bred.
-    let outcome = evolution.run(&bounds, |state| {
-        if state.generation() % 100 == 0 {
-            println!(
-                "Generation {:4}: smallest error {:.4}",
-                state.generation(),
-                state.fittest_so_far().score()
-            );
-        }
-        limits.check(state)
-    })?;
+    // zero. The callback reports progress, and the limits decide whether another generation
+    // may be bred.
+    let outcome = evolution.run(&bounds)?;
 
     // Report the best fit from any generation. Compare errors as well as parameters, since
     // fitting the noisy measurements does not require recovering the generating values exactly.

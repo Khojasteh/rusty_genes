@@ -46,17 +46,15 @@ fn main() -> Result<(), EvolutionError> {
     let mut evolution = GeneticAlgorithm::new(OneMaxEvolutionModel)
         .with_population_size(population_size)?
         .into_evolution()
-        .with_seed(seed);
+        .with_seed(seed)
+        .with_generation_limit(generation_limit);
 
-    // Generation zero is the random, evaluated starting population. Limits::check lets the
-    // next generation be bred until a budget is reached. The model's all-ones goal can stop
-    // the search sooner, before the callback sees that generation.
+    // Generation zero is the random, evaluated starting population. The limits let the next
+    // generation be bred until a budget is reached. The model's all-ones goal can stop the
+    // search sooner.
     // A time limit is checked between generations, so it may be exceeded by one generation.
-    let mut limits = Limits::new().generations(generation_limit);
-    if let Some(time_limit) = time_limit {
-        limits = limits.time(time_limit);
-    }
-    let outcome = evolution.run(&genome_length, |state| limits.check(state))?;
+    evolution.set_time_limit(time_limit);
+    let outcome = evolution.run(&genome_length)?;
 
     // The outcome keeps the best solution from the entire run, even if a later generation
     // loses it. Compare its count of ones with the known optimum, the genome length.

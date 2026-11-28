@@ -27,9 +27,11 @@ pub trait EvolutionModel: Sync {
     ///
     /// Called once with the evaluated initial population, so goals may depend on the problem
     /// instance, such as a OneMax genome's length. The returned goal stays fixed for that run.
-    /// The default is [`None`], leaving termination entirely to the progress callback.
+    /// The default is [`None`], leaving termination entirely to the limits and the progress
+    /// callback of the [`Evolution`].
     ///
-    /// A goal must be finite. [`Evolution`] stops with [`StopReason::GoalReached`] before
+    /// A goal must be finite; a run panics otherwise. [`Evolution`] stops with
+    /// [`StopReason::GoalReached`] before
     /// breeding another generation when the best score is at least the goal for maximization
     /// or at most the goal for minimization. The progress callback does not observe the
     /// generation that reaches the goal; the [`Outcome`] of the run holds it.
