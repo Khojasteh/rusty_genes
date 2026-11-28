@@ -43,9 +43,8 @@ fn main() -> Result<(), EvolutionError> {
     // The population explores many solutions at once. The defaults use tournament selection
     // (pick the best of three random candidates), 80% crossover, and 10% mutation. These
     // probabilities apply to a whole candidate, not to each bit; the model defines the changes.
-    let mut parameters = GeneticAlgorithmParameters::default();
-    parameters.population_size = population_size;
-    let mut evolution = GeneticAlgorithm::new(OneMaxEvolutionModel, parameters)?
+    let mut evolution = GeneticAlgorithm::new(OneMaxEvolutionModel)
+        .with_population_size(population_size)?
         .into_evolution()
         .with_seed(seed);
 

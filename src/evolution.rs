@@ -30,7 +30,7 @@ use std::{ops::ControlFlow, time::Instant};
 /// # use one_max::*;
 /// use rusty_genes::*;
 ///
-/// let mut evolution = GeneticAlgorithm::new(OneMaxEvolutionModel, Default::default())?
+/// let mut evolution = GeneticAlgorithm::new(OneMaxEvolutionModel)
 ///     .into_evolution()
 ///     .with_seed(42);
 ///

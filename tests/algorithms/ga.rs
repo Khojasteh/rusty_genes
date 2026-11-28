@@ -1,4 +1,4 @@
-use crate::{parameters, support::*};
+use crate::{genetic_algorithm, support::*};
 use rusty_genes::*;
 use std::sync::{
     Arc,
@@ -13,7 +13,7 @@ fn breeding_fills_the_slot_after_elites() {
     ] {
         // A third bit of no weight leaves the breeding solutions that the population lacks.
         let model = WeightedBits::new(vec![1.0, 2.0, 0.0], objective);
-        let mut algorithm = GeneticAlgorithm::new(model, parameters(4, 0.75)).unwrap();
+        let mut algorithm = genetic_algorithm(model, 4, 0.75);
         let mut individuals = vec![
             vec![false, false, false],
             vec![true, false, false],
@@ -61,17 +61,11 @@ fn a_custom_selector_is_retained_between_runs() {
     }
     let selections = Arc::new(AtomicUsize::new(0));
     // Each candidate is bred from one parent, so a generation selects once per candidate.
-    let mut configuration = parameters(4, 0.0);
-    configuration.crossover_rate = 0.0;
-    configuration.mutation_rate = 0.0;
-    let mut algorithm = GeneticAlgorithm::new(
-        WeightedBits::new(vec![1.0], Objective::Maximize),
-        configuration,
-    )
-    .unwrap();
-    algorithm
-        .reproduction_mut()
-        .set_selector(CountingSelector(selections.clone()));
+    let algorithm = genetic_algorithm(WeightedBits::new(vec![1.0], Objective::Maximize), 4, 0.0)
+        .with_crossover_rate(0.0)
+        .and_then(|algorithm| algorithm.with_mutation_rate(0.0))
+        .unwrap()
+        .with_selector(CountingSelector(selections.clone()));
     let mut evolution = algorithm.into_evolution();
     for run in 1..=2 {
         evolution

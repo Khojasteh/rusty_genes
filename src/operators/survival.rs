@@ -25,6 +25,21 @@ pub trait SurvivalPolicy<I: Individual>: Send + Sync {
     );
 }
 
+/// Delegates to the boxed policy, so that a policy chosen at run time can choose the survivors
+/// of an algorithm.
+impl<I: Individual, V: SurvivalPolicy<I> + ?Sized> SurvivalPolicy<I> for Box<V> {
+    #[inline]
+    fn select_survivors(
+        &self,
+        population: &Population<I>,
+        candidates: Vec<Candidate<I>>,
+        next: &mut Generation<I>,
+        rng: &mut Rng,
+    ) {
+        (**self).select_survivors(population, candidates, next, rng);
+    }
+}
+
 /// The survival policy in which each candidate competes with its fittest parent.
 ///
 /// A candidate survives if it is valid and at least as fit as its

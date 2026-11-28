@@ -81,12 +81,7 @@ impl EvolutionModel for Recorder {
 
 /// Breeds `count` candidates from a population with the given scores, whose parents are
 /// selected uniformly, and returns them.
-fn breed(
-    objective: Objective,
-    scores: &[f64],
-    parameters: AdaptiveGeneticAlgorithmParameters,
-    count: usize,
-) -> Vec<Tagged> {
+fn breed(objective: Objective, scores: &[f64], rates: [f64; 5], count: usize) -> Vec<Tagged> {
     let individuals = scores
         .iter()
         .enumerate()
@@ -97,7 +92,21 @@ fn breed(
         objective,
         bred: Mutex::new(Vec::new()),
     };
-    let algorithm = AdaptiveGeneticAlgorithm::new(model, parameters).unwrap();
+    let [
+        crossover,
+        subaverage_crossover,
+        mutation,
+        subaverage_mutation,
+        minimum_mutation,
+    ] = rates;
+    let algorithm = AdaptiveGeneticAlgorithm::new(model)
+        .with_crossover_rate(crossover)
+        .and_then(|algorithm| algorithm.with_subaverage_crossover_rate(subaverage_crossover))
+        .and_then(|algorithm| algorithm.with_mutation_rate(mutation))
+        .and_then(|algorithm| algorithm.with_subaverage_mutation_rate(subaverage_mutation))
+        .and_then(|algorithm| algorithm.with_minimum_mutation_rate(minimum_mutation))
+        .unwrap()
+        .with_selector(ElitistSelection::new(0.0).unwrap());
     let mut next = Generation::new(count);
     algorithm.generate_offspring(
         &RunState::new(population),
@@ -115,15 +124,14 @@ fn rates(
     mutation: f64,
     subaverage_mutation: f64,
     minimum_mutation: f64,
-) -> AdaptiveGeneticAlgorithmParameters {
-    let mut parameters = AdaptiveGeneticAlgorithmParameters::default();
-    parameters.crossover_rate = crossover;
-    parameters.subaverage_crossover_rate = subaverage_crossover;
-    parameters.mutation_rate = mutation;
-    parameters.subaverage_mutation_rate = subaverage_mutation;
-    parameters.minimum_mutation_rate = minimum_mutation;
-    parameters.selection_strategy = SelectionStrategy::Elitist(0.0);
-    parameters
+) -> [f64; 5] {
+    [
+        crossover,
+        subaverage_crossover,
+        mutation,
+        subaverage_mutation,
+        minimum_mutation,
+    ]
 }
 
 #[test]

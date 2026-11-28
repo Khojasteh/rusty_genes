@@ -37,7 +37,7 @@
 //!
 //! const GENOME_LENGTH: usize = 64;
 //!
-//! let mut evolution = GeneticAlgorithm::new(OneMaxEvolutionModel, Default::default())?
+//! let mut evolution = GeneticAlgorithm::new(OneMaxEvolutionModel)
 //!     .into_evolution()
 //!     .with_seed(42);
 //!

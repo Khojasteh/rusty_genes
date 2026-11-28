@@ -1,90 +1,5 @@
 use super::*;
 
-/// Population size, elite carryover, diversity thresholds, and parent selection for a DGGA.
-///
-/// Start with [`Default::default`] and modify fields before passing them to
-/// [`DiversityGuidedGeneticAlgorithm::new`], which validates them. Stopping belongs to the
-/// model's goal and the progress callback supplied to [`Evolution`].
-#[derive(Debug, Clone, PartialEq)]
-#[non_exhaustive]
-pub struct DiversityGuidedGeneticAlgorithmParameters {
-    /// Target number of individuals in a full generation; must be positive.
-    ///
-    /// A generation may be smaller when survival cannot supply enough valid, distinct genomes.
-    pub population_size: usize,
-
-    /// Fraction of `population_size` reserved for the fittest current individuals.
-    ///
-    /// Must be in `[0, 1)`; the elite count is rounded down. Zero disables explicit elite
-    /// carryover, but the survival policy may still retain parents.
-    pub elitism_rate: f64,
-
-    /// The diversity below which the algorithm switches from exploitation to exploration
-    /// (`d_low`).
-    ///
-    /// `low_diversity` must be between 0.0 and 1.0, inclusive, and must not exceed
-    /// `high_diversity`. The default suits real-valued genomes, which can converge on one
-    /// point. Several distinct discrete genomes, such as bits or permutations, can remain
-    /// above it even after convergence, preventing exploration; see
-    /// [discrete genomes](DiversityGuidedGeneticAlgorithm#discrete-genomes).
-    pub low_diversity: f64,
-
-    /// The diversity above which the algorithm switches from exploration to exploitation
-    /// (`d_high`).
-    ///
-    /// `high_diversity` must be between 0.0 and 1.0, inclusive.
-    pub high_diversity: f64,
-
-    /// The strategy for selecting parents from the population.
-    pub selection_strategy: SelectionStrategy,
-}
-
-impl Default for DiversityGuidedGeneticAlgorithmParameters {
-    /// Creates an instance of [`DiversityGuidedGeneticAlgorithmParameters`] with default values.
-    ///
-    /// The diversity thresholds are those of Ursem's experiments with the
-    /// distance-to-average-point measure on real-valued genomes. For genomes of discrete genes,
-    /// raise the low threshold; see
-    /// [discrete genomes](DiversityGuidedGeneticAlgorithm#discrete-genomes).
-    ///
-    /// # Default Values
-    /// * population_size: 100
-    /// * elitism_rate: 0.01
-    /// * low_diversity: 0.000005
-    /// * high_diversity: 0.25
-    /// * selection_strategy: [`SelectionStrategy::Tournament(2)`](SelectionStrategy::Tournament)
-    fn default() -> Self {
-        Self {
-            population_size: 100,
-            elitism_rate: 0.01,
-            low_diversity: 5e-6,
-            high_diversity: 0.25,
-            selection_strategy: SelectionStrategy::Tournament(2),
-        }
-    }
-}
-
-impl DiversityGuidedGeneticAlgorithmParameters {
-    /// Validates the parameters.
-    ///
-    /// # Errors
-    /// Returns [`InvalidParameter`] for the first parameter that is outside
-    /// of its valid domain.
-    pub fn validate(&self) -> Result<(), InvalidParameter> {
-        check_positive_count("population_size", self.population_size)?;
-        check_ratio("elitism_rate", self.elitism_rate)?;
-        check_probability("low_diversity", self.low_diversity)?;
-        check_probability("high_diversity", self.high_diversity)?;
-        if self.low_diversity > self.high_diversity {
-            return Err(InvalidParameter {
-                name: "low_diversity",
-                constraint: "must not exceed high_diversity",
-            });
-        }
-        self.selection_strategy.validate()
-    }
-}
-
 /// A model that measures the genetic diversity of a population, which the
 /// [`DiversityGuidedGeneticAlgorithm`] needs to switch between exploration and exploitation.
 ///
@@ -167,18 +82,22 @@ where
 /// Each run resets to exploitation, then checks the initial population's diversity before
 /// breeding. In exploitation, candidates are bred by crossover when two parents are available,
 /// and none is mutated. When the diversity of a generation falls below the
-/// [low threshold](DiversityGuidedGeneticAlgorithmParameters::low_diversity), it explores:
+/// [low threshold](DiversityGuidedGeneticAlgorithm::low_diversity), it explores:
 /// every candidate is a mutated copy of its parent, and none is crossed over. When the diversity
-/// rises above the [high threshold](DiversityGuidedGeneticAlgorithmParameters::high_diversity),
+/// rises above the [high threshold](DiversityGuidedGeneticAlgorithm::high_diversity),
 /// it exploits again. Between the thresholds, it keeps its current mode.
 ///
 /// The diversity is that of the genomes, which the model measures as a [`DiversityModel`]; the
 /// default thresholds are those Ursem used with the distance-to-average-point measure of
 /// [`distance_to_average_point`] on real-valued genomes.
 ///
-/// The parent selector and survival policy of its [`Reproduction`], which can be replaced through
-/// [`reproduction_mut`](DiversityGuidedGeneticAlgorithm::reproduction_mut), apply in both
-/// phases, unlike in Ursem's algorithm, whose exploration applies no selection.
+/// [`DiversityGuidedGeneticAlgorithm::new`] creates the algorithm with default settings, and the
+/// `with_` methods change them, rejecting an invalid value where it is set. The algorithm breeds
+/// its offspring by a [`Reproduction`], which selects parents by the mechanism `S` and chooses
+/// survivors by the policy `V`; [`with_selector`](DiversityGuidedGeneticAlgorithm::with_selector)
+/// and [`with_survival`](DiversityGuidedGeneticAlgorithm::with_survival) replace them. Both apply
+/// in both phases, unlike in Ursem's algorithm, whose exploration applies no selection. Stopping
+/// belongs to the model's goal and the progress callback supplied to [`Evolution`].
 ///
 /// # Discrete genomes
 /// Populations remove duplicate genomes. Several distinct real-valued genomes can lie
@@ -218,11 +137,10 @@ where
 ///
 /// const ONE_MAX_LENGTH: usize = 100;
 ///
-/// let mut parameters = DiversityGuidedGeneticAlgorithmParameters::default();
-/// parameters.low_diversity = 0.15;
-/// parameters.selection_strategy = SelectionStrategy::Tournament(4);
-/// let mut evolution =
-///     DiversityGuidedGeneticAlgorithm::new(OneMaxEvolutionModel, parameters)?.into_evolution();
+/// let mut evolution = DiversityGuidedGeneticAlgorithm::new(OneMaxEvolutionModel)
+///     .with_diversity_thresholds(0.15, 0.25)?
+///     .with_selector(TournamentSelection::new(4)?)
+///     .into_evolution();
 ///
 /// let limits = Limits::new().generations(200);
 /// let solution = evolution
@@ -234,12 +152,18 @@ where
 /// ```
 ///
 /// [OneMax example]: https://github.com/Khojasteh/rusty_genes/blob/master/examples/one_max.rs
-pub struct DiversityGuidedGeneticAlgorithm<M: DiversityModel> {
+pub struct DiversityGuidedGeneticAlgorithm<
+    M: DiversityModel,
+    S = TournamentSelection,
+    V = FamilyCompetition,
+> {
     model: M,
-    parameters: DiversityGuidedGeneticAlgorithmParameters,
-    elite_count: usize,
+    population_size: usize,
+    elitism_rate: f64,
+    low_diversity: f64,
+    high_diversity: f64,
     exploring: bool,
-    reproduction: Reproduction<M::Individual>,
+    reproduction: Reproduction<S, V>,
 }
 
 /// The rates of the exploitation phase, which enables crossover and disables mutation.
@@ -249,29 +173,108 @@ const EXPLOITATION: FixedRates = FixedRates::constant(1.0, 0.0);
 const EXPLORATION: FixedRates = FixedRates::constant(0.0, 1.0);
 
 impl<M: DiversityModel> DiversityGuidedGeneticAlgorithm<M> {
-    /// Creates a diversity-guided genetic algorithm that operates on `model` with the given
-    /// parameters.
+    /// Creates a diversity-guided genetic algorithm that operates on `model` with the default
+    /// settings.
+    ///
+    /// The diversity thresholds are those of Ursem's experiments with the
+    /// distance-to-average-point measure on real-valued genomes. For genomes of discrete genes,
+    /// raise the low threshold; see
+    /// [discrete genomes](DiversityGuidedGeneticAlgorithm#discrete-genomes).
+    ///
+    /// # Default Settings
+    /// * population size: 100
+    /// * elitism rate: 0.01
+    /// * low diversity: 0.000005
+    /// * high diversity: 0.25
+    /// * parent selection: tournaments of two, by [`TournamentSelection`]
+    /// * survival: [`FamilyCompetition`]
+    pub fn new(model: M) -> Self {
+        Self {
+            model,
+            population_size: 100,
+            elitism_rate: 0.01,
+            low_diversity: 5e-6,
+            high_diversity: 0.25,
+            exploring: false,
+            reproduction: Reproduction::new(TournamentSelection::of_positive_size(2)),
+        }
+    }
+}
+
+impl<M: DiversityModel, S, V> DiversityGuidedGeneticAlgorithm<M, S, V> {
+    /// Sets the target number of individuals in a full generation.
+    ///
+    /// A generation may be smaller when survival cannot supply enough valid, distinct genomes.
     ///
     /// # Errors
-    /// Returns [`InvalidParameter`] if a parameter is invalid.
-    pub fn new(
-        model: M,
-        parameters: DiversityGuidedGeneticAlgorithmParameters,
-    ) -> Result<Self, InvalidParameter> {
-        parameters.validate()?;
-        Ok(Self {
-            model,
-            elite_count: elite_count(parameters.population_size, parameters.elitism_rate),
-            exploring: false,
-            reproduction: Reproduction::from_strategy(parameters.selection_strategy)?,
-            parameters,
-        })
+    /// Returns [`InvalidParameter`] if `size` is zero.
+    pub fn with_population_size(mut self, size: usize) -> Result<Self, InvalidParameter> {
+        check_positive_count("population_size", size)?;
+        self.population_size = size;
+        Ok(self)
     }
 
-    /// Returns the parameters the algorithm was created with.
+    /// Returns the fraction of the population reserved for the fittest current individuals.
     #[inline]
-    pub fn parameters(&self) -> &DiversityGuidedGeneticAlgorithmParameters {
-        &self.parameters
+    pub fn elitism_rate(&self) -> f64 {
+        self.elitism_rate
+    }
+
+    /// Sets the fraction of the population reserved for the fittest current individuals.
+    ///
+    /// The elite count is rounded down. Zero disables explicit elite carryover, but the survival
+    /// policy may still retain parents.
+    ///
+    /// # Errors
+    /// Returns [`InvalidParameter`] unless `rate` is in `[0, 1)`.
+    pub fn with_elitism_rate(mut self, rate: f64) -> Result<Self, InvalidParameter> {
+        check_ratio("elitism_rate", rate)?;
+        self.elitism_rate = rate;
+        Ok(self)
+    }
+
+    /// Returns the diversity below which the algorithm switches from exploitation to
+    /// exploration (`d_low`).
+    #[inline]
+    pub fn low_diversity(&self) -> f64 {
+        self.low_diversity
+    }
+
+    /// Returns the diversity above which the algorithm switches from exploration to
+    /// exploitation (`d_high`).
+    #[inline]
+    pub fn high_diversity(&self) -> f64 {
+        self.high_diversity
+    }
+
+    /// Sets the diversity `low` below which the algorithm switches from exploitation to
+    /// exploration (`d_low`), and the diversity `high` above which it switches back (`d_high`).
+    ///
+    /// The thresholds are set together because each limits the other. The default low threshold
+    /// suits real-valued genomes, which can converge on one point. Several distinct discrete
+    /// genomes, such as bits or permutations, can remain above it even after convergence,
+    /// preventing exploration; see
+    /// [discrete genomes](DiversityGuidedGeneticAlgorithm#discrete-genomes).
+    ///
+    /// # Errors
+    /// Returns [`InvalidParameter`] unless `low` and `high` are in `[0, 1]` and
+    /// `low` does not exceed `high`.
+    pub fn with_diversity_thresholds(
+        mut self,
+        low: f64,
+        high: f64,
+    ) -> Result<Self, InvalidParameter> {
+        check_probability("low_diversity", low)?;
+        check_probability("high_diversity", high)?;
+        if low > high {
+            return Err(InvalidParameter {
+                name: "low_diversity",
+                constraint: "must not exceed high_diversity",
+            });
+        }
+        self.low_diversity = low;
+        self.high_diversity = high;
+        Ok(self)
     }
 
     /// Returns whether the algorithm explores the search space by mutation in the current
@@ -291,21 +294,51 @@ impl<M: DiversityModel> DiversityGuidedGeneticAlgorithm<M> {
         }
     }
 
-    /// Returns the reproduction that breeds the offspring.
-    #[inline]
-    pub fn reproduction(&self) -> &Reproduction<M::Individual> {
-        &self.reproduction
+    /// Replaces the mechanism that selects parents, and returns the algorithm.
+    pub fn with_selector<T>(self, selector: T) -> DiversityGuidedGeneticAlgorithm<M, T, V>
+    where
+        T: SelectionMechanism<M::Individual>,
+    {
+        DiversityGuidedGeneticAlgorithm {
+            model: self.model,
+            population_size: self.population_size,
+            elitism_rate: self.elitism_rate,
+            low_diversity: self.low_diversity,
+            high_diversity: self.high_diversity,
+            exploring: self.exploring,
+            reproduction: self.reproduction.with_selector(selector),
+        }
     }
 
-    /// Returns the reproduction that breeds the offspring, to replace its parent selector or
-    /// survival policy.
+    /// Replaces the policy that chooses the survivors, and returns the algorithm.
+    pub fn with_survival<W>(self, survival: W) -> DiversityGuidedGeneticAlgorithm<M, S, W>
+    where
+        W: SurvivalPolicy<M::Individual>,
+    {
+        DiversityGuidedGeneticAlgorithm {
+            model: self.model,
+            population_size: self.population_size,
+            elitism_rate: self.elitism_rate,
+            low_diversity: self.low_diversity,
+            high_diversity: self.high_diversity,
+            exploring: self.exploring,
+            reproduction: self.reproduction.with_survival(survival),
+        }
+    }
+
+    /// Returns the reproduction that breeds the offspring.
     #[inline]
-    pub fn reproduction_mut(&mut self) -> &mut Reproduction<M::Individual> {
-        &mut self.reproduction
+    pub fn reproduction(&self) -> &Reproduction<S, V> {
+        &self.reproduction
     }
 }
 
-impl<M: DiversityModel> EvolutionAlgorithm for DiversityGuidedGeneticAlgorithm<M> {
+impl<M, S, V> EvolutionAlgorithm for DiversityGuidedGeneticAlgorithm<M, S, V>
+where
+    M: DiversityModel,
+    S: SelectionMechanism<M::Individual>,
+    V: SurvivalPolicy<M::Individual>,
+{
     type Model = M;
 
     #[inline]
@@ -315,7 +348,7 @@ impl<M: DiversityModel> EvolutionAlgorithm for DiversityGuidedGeneticAlgorithm<M
 
     #[inline]
     fn population_size(&self) -> usize {
-        self.parameters.population_size
+        self.population_size
     }
 
     #[inline]
@@ -326,9 +359,9 @@ impl<M: DiversityModel> EvolutionAlgorithm for DiversityGuidedGeneticAlgorithm<M
 
     fn prepare_generation(&mut self, state: &RunState<M::Individual>) {
         let diversity = self.model.diversity(state.population());
-        if self.exploring && diversity > self.parameters.high_diversity {
+        if self.exploring && diversity > self.high_diversity {
             self.exploring = false;
-        } else if !self.exploring && diversity < self.parameters.low_diversity {
+        } else if !self.exploring && diversity < self.low_diversity {
             self.exploring = true;
         }
 
@@ -341,7 +374,8 @@ impl<M: DiversityModel> EvolutionAlgorithm for DiversityGuidedGeneticAlgorithm<M
         population: &Population<M::Individual>,
         elites: &mut Generation<M::Individual>,
     ) {
-        select_fittest(population, self.elite_count, elites);
+        let count = elite_count(self.population_size, self.elitism_rate);
+        select_fittest(population, count, elites);
     }
 
     #[inline]

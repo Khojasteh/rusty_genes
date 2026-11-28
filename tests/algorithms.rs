@@ -9,12 +9,16 @@ mod support;
 use rusty_genes::*;
 use support::*;
 
-fn parameters(size: usize, elitism: f64) -> GeneticAlgorithmParameters {
-    let mut parameters = GeneticAlgorithmParameters::default();
-    parameters.population_size = size;
-    parameters.elitism_rate = elitism;
-    parameters.mutation_rate = 1.0;
-    parameters
+fn genetic_algorithm<M: EvolutionModel>(
+    model: M,
+    size: usize,
+    elitism: f64,
+) -> GeneticAlgorithm<M> {
+    GeneticAlgorithm::new(model)
+        .with_population_size(size)
+        .and_then(|algorithm| algorithm.with_elitism_rate(elitism))
+        .and_then(|algorithm| algorithm.with_mutation_rate(1.0))
+        .unwrap()
 }
 
 #[test]
@@ -28,22 +32,21 @@ fn algorithms_and_runs_are_send() {
 #[test]
 fn a_single_candidate_can_evolve_in_every_algorithm() {
     let model = || WeightedBits::new(vec![1.0], Objective::Maximize);
-    let mut ga = GeneticAlgorithm::new(model(), parameters(1, 0.0))
+    let mut ga = genetic_algorithm(model(), 1, 0.0).into_evolution();
+    let mut aga = AdaptiveGeneticAlgorithm::new(model())
+        .with_population_size(1)
         .unwrap()
-        .into_evolution();
-    let mut adaptive = AdaptiveGeneticAlgorithmParameters::default();
-    adaptive.population_size = 1;
-    adaptive.elitism_rate = 0.0;
-    adaptive.minimum_mutation_rate = 1.0;
-    let mut aga = AdaptiveGeneticAlgorithm::new(model(), adaptive)
+        .with_elitism_rate(0.0)
+        .unwrap()
+        .with_minimum_mutation_rate(1.0)
         .unwrap()
         .into_evolution();
     // A single individual has no diversity, so the diversity-guided algorithm explores by
     // mutation.
-    let mut guided = DiversityGuidedGeneticAlgorithmParameters::default();
-    guided.population_size = 1;
-    guided.elitism_rate = 0.0;
-    let mut dgga = DiversityGuidedGeneticAlgorithm::new(model(), guided)
+    let mut dgga = DiversityGuidedGeneticAlgorithm::new(model())
+        .with_population_size(1)
+        .unwrap()
+        .with_elitism_rate(0.0)
         .unwrap()
         .into_evolution();
     let limits = Limits::new().generations(3);
@@ -66,86 +69,128 @@ fn a_single_candidate_can_evolve_in_every_algorithm() {
 }
 
 #[test]
-fn invalid_parameters_and_invalid_initial_genomes_are_rejected() {
-    fn invalid_ga(expected: &str, invalidate: impl FnOnce(&mut GeneticAlgorithmParameters)) {
-        let mut configuration = GeneticAlgorithmParameters::default();
-        invalidate(&mut configuration);
+fn setters_reject_values_outside_their_ranges() {
+    fn rejected<T>(expected: &str, result: Result<T, InvalidParameter>) {
         assert!(matches!(
-            GeneticAlgorithm::new(
-                WeightedBits::new(vec![1.0], Objective::Maximize),
-                configuration
-            ),
+            result,
             Err(InvalidParameter { name, .. }) if name == expected
         ));
     }
-    fn invalid_aga(
-        expected: &str,
-        invalidate: impl FnOnce(&mut AdaptiveGeneticAlgorithmParameters),
-    ) {
-        let mut configuration = AdaptiveGeneticAlgorithmParameters::default();
-        invalidate(&mut configuration);
-        assert!(matches!(
-            AdaptiveGeneticAlgorithm::new(
-                WeightedBits::new(vec![1.0], Objective::Maximize),
-                configuration
-            ),
-            Err(InvalidParameter { name, .. }) if name == expected
-        ));
+    let model = || WeightedBits::new(vec![1.0], Objective::Maximize);
+
+    let ga = || GeneticAlgorithm::new(model());
+    rejected("population_size", ga().with_population_size(0));
+    rejected("elitism_rate", ga().with_elitism_rate(1.0));
+    rejected("crossover_rate", ga().with_crossover_rate(1.5));
+    rejected("mutation_rate", ga().with_mutation_rate(f64::NAN));
+
+    let aga = || AdaptiveGeneticAlgorithm::new(model());
+    rejected("population_size", aga().with_population_size(0));
+    rejected("elitism_rate", aga().with_elitism_rate(-0.1));
+    rejected("crossover_rate", aga().with_crossover_rate(1.5));
+    rejected(
+        "subaverage_crossover_rate",
+        aga().with_subaverage_crossover_rate(-0.5),
+    );
+    rejected("mutation_rate", aga().with_mutation_rate(f64::NAN));
+    rejected(
+        "subaverage_mutation_rate",
+        aga().with_subaverage_mutation_rate(2.0),
+    );
+    rejected(
+        "minimum_mutation_rate",
+        aga().with_minimum_mutation_rate(-0.005),
+    );
+
+    let dgga = || DiversityGuidedGeneticAlgorithm::new(model());
+    rejected("population_size", dgga().with_population_size(0));
+    rejected("elitism_rate", dgga().with_elitism_rate(1.0));
+    rejected(
+        "low_diversity",
+        dgga().with_diversity_thresholds(-0.1, 0.25),
+    );
+    rejected("high_diversity", dgga().with_diversity_thresholds(0.1, 1.5));
+    rejected("low_diversity", dgga().with_diversity_thresholds(0.5, 0.25));
+}
+
+#[test]
+fn setters_accept_the_bounds_of_their_ranges() -> Result<(), EvolutionError> {
+    let model = || WeightedBits::new(vec![1.0], Objective::Maximize);
+    let ga = GeneticAlgorithm::new(model())
+        .with_population_size(1)?
+        .with_elitism_rate(0.0)?
+        .with_crossover_rate(1.0)?
+        .with_mutation_rate(0.0)?
+        .with_selector(TournamentSelection::new(1)?);
+    assert_eq!(
+        (ga.population_size(), ga.elitism_rate()),
+        (1, 0.0),
+        "population size and elitism rate"
+    );
+    assert_eq!((ga.crossover_rate(), ga.mutation_rate()), (1.0, 0.0));
+    assert_eq!(ga.reproduction().selector().size(), 1);
+
+    let aga = AdaptiveGeneticAlgorithm::new(model())
+        .with_subaverage_crossover_rate(0.0)?
+        .with_subaverage_mutation_rate(1.0)?
+        .with_minimum_mutation_rate(1.0)?;
+    assert_eq!(
+        (
+            aga.subaverage_crossover_rate(),
+            aga.subaverage_mutation_rate(),
+            aga.minimum_mutation_rate()
+        ),
+        (0.0, 1.0, 1.0)
+    );
+
+    // Equal thresholds are allowed, and both bounds of the range are.
+    let dgga = DiversityGuidedGeneticAlgorithm::new(model())
+        .with_diversity_thresholds(0.0, 0.0)?
+        .with_diversity_thresholds(1.0, 1.0)?;
+    assert_eq!((dgga.low_diversity(), dgga.high_diversity()), (1.0, 1.0));
+    Ok(())
+}
+
+#[test]
+fn boxed_selectors_and_survival_policies_breed_like_their_concrete_types() {
+    // Records the genomes of every generation of a seeded run.
+    fn run<A: EvolutionAlgorithm<Model = WeightedBits>>(algorithm: A) -> Vec<Vec<Vec<bool>>> {
+        let mut generations = Vec::new();
+        let genes = (0..12).map(|i| i % 2 == 0).collect::<Vec<_>>();
+        let limits = Limits::new().generations(5);
+        algorithm
+            .into_evolution()
+            .with_seed(7)
+            .run(&genes, |state| {
+                let mut genomes = state
+                    .population()
+                    .iter()
+                    .map(|individual| individual.genes.clone())
+                    .collect::<Vec<_>>();
+                genomes.sort();
+                generations.push(genomes);
+                limits.check(state)
+            })
+            .unwrap();
+        assert_eq!(generations.len(), 6);
+        generations
     }
-    fn invalid_dgga(
-        expected: &str,
-        invalidate: impl FnOnce(&mut DiversityGuidedGeneticAlgorithmParameters),
-    ) {
-        let mut configuration = DiversityGuidedGeneticAlgorithmParameters::default();
-        invalidate(&mut configuration);
-        assert!(matches!(
-            DiversityGuidedGeneticAlgorithm::new(
-                WeightedBits::new(vec![1.0], Objective::Maximize),
-                configuration
-            ),
-            Err(InvalidParameter { name, .. }) if name == expected
-        ));
-    }
-    invalid_ga("population_size", |p| p.population_size = 0);
-    invalid_ga("elitism_rate", |p| p.elitism_rate = 1.0);
-    invalid_ga("crossover_rate", |p| p.crossover_rate = 1.5);
-    invalid_ga("mutation_rate", |p| p.mutation_rate = f64::NAN);
-    invalid_ga("tournament size", |p| {
-        p.selection_strategy = SelectionStrategy::Tournament(0)
-    });
-    invalid_aga("population_size", |p| p.population_size = 0);
-    invalid_aga("elitism_rate", |p| p.elitism_rate = -0.1);
-    invalid_aga("crossover_rate", |p| p.crossover_rate = 1.5);
-    invalid_aga("subaverage_crossover_rate", |p| {
-        p.subaverage_crossover_rate = -0.5
-    });
-    invalid_aga("mutation_rate", |p| p.mutation_rate = f64::NAN);
-    invalid_aga("subaverage_mutation_rate", |p| {
-        p.subaverage_mutation_rate = 2.0
-    });
-    invalid_aga("minimum_mutation_rate", |p| {
-        p.minimum_mutation_rate = -0.005
-    });
-    invalid_aga("tournament size", |p| {
-        p.selection_strategy = SelectionStrategy::Tournament(0)
-    });
-    invalid_dgga("population_size", |p| p.population_size = 0);
-    invalid_dgga("elitism_rate", |p| p.elitism_rate = 1.0);
-    invalid_dgga("low_diversity", |p| p.low_diversity = -0.1);
-    invalid_dgga("high_diversity", |p| p.high_diversity = 1.5);
-    invalid_dgga("low_diversity", |p| {
-        p.low_diversity = 0.5;
-        p.high_diversity = 0.25;
-    });
-    invalid_dgga("tournament size", |p| {
-        p.selection_strategy = SelectionStrategy::Tournament(0)
-    });
-    let mut evolution = GeneticAlgorithm::new(
-        WeightedBits::new(vec![1.0], Objective::Maximize),
-        Default::default(),
-    )
-    .unwrap()
-    .into_evolution();
+    let model = || WeightedBits::new((1..=12).map(f64::from).collect(), Objective::Maximize);
+    let concrete = GeneticAlgorithm::new(model())
+        .with_selector(RankSelection::new())
+        .with_survival(Generational);
+    // A mechanism and a policy chosen at run time, such as from a configuration.
+    let survival: Box<dyn SurvivalPolicy<BitGenome>> = Box::new(Generational);
+    let boxed = GeneticAlgorithm::new(model())
+        .with_selector(SelectionStrategy::Rank.create_selector().unwrap())
+        .with_survival(survival);
+    assert_eq!(run(concrete), run(boxed));
+}
+
+#[test]
+fn invalid_initial_genomes_are_rejected() {
+    let mut evolution =
+        GeneticAlgorithm::new(WeightedBits::new(vec![1.0], Objective::Maximize)).into_evolution();
     assert!(matches!(
         evolution.evolve_population(vec![BitGenome::from(vec![])], |_| {
             std::ops::ControlFlow::Continue(())

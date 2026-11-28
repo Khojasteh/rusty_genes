@@ -1,76 +1,16 @@
 use super::*;
 
-/// Population size, elite carryover, breeding rates, and parent selection for a fixed-rate GA.
-///
-/// Start with [`Default::default`] and modify fields before passing them to
-/// [`GeneticAlgorithm::new`], which validates them. Stopping belongs to the model's goal and
-/// the progress callback supplied to [`Evolution`].
-#[derive(Debug, Clone, PartialEq)]
-#[non_exhaustive]
-pub struct GeneticAlgorithmParameters {
-    /// Target number of individuals in a full generation; must be positive.
-    ///
-    /// A generation may be smaller when survival cannot supply enough valid, distinct genomes.
-    pub population_size: usize,
-
-    /// Fraction of `population_size` reserved for the fittest current individuals.
-    ///
-    /// Must be in `[0, 1)`; the elite count is rounded down. Zero disables explicit elite
-    /// carryover, but the survival policy may still retain parents.
-    pub elitism_rate: f64,
-
-    /// Probability of crossing two parents instead of copying the first; must be in `[0, 1]`.
-    pub crossover_rate: f64,
-
-    /// Probability of mutating each candidate, including a copied parent; must be in `[0, 1]`.
-    pub mutation_rate: f64,
-
-    /// The strategy for selecting parents from the population.
-    pub selection_strategy: SelectionStrategy,
-}
-
-impl Default for GeneticAlgorithmParameters {
-    /// Creates an instance of [`GeneticAlgorithmParameters`] with default values.
-    ///
-    /// # Default Values
-    /// * population_size: 100
-    /// * elitism_rate: 0.01
-    /// * crossover_rate: 0.8
-    /// * mutation_rate: 0.1
-    /// * selection_strategy: [`SelectionStrategy::Tournament(3)`](SelectionStrategy::Tournament)
-    fn default() -> Self {
-        Self {
-            population_size: 100,
-            elitism_rate: 0.01,
-            crossover_rate: 0.8,
-            mutation_rate: 0.1,
-            selection_strategy: SelectionStrategy::Tournament(3),
-        }
-    }
-}
-
-impl GeneticAlgorithmParameters {
-    /// Validates the parameters.
-    ///
-    /// # Errors
-    /// Returns [`InvalidParameter`] for the first parameter that is outside
-    /// of its valid domain.
-    pub fn validate(&self) -> Result<(), InvalidParameter> {
-        check_positive_count("population_size", self.population_size)?;
-        check_ratio("elitism_rate", self.elitism_rate)?;
-        check_probability("crossover_rate", self.crossover_rate)?;
-        check_probability("mutation_rate", self.mutation_rate)?;
-        self.selection_strategy.validate()
-    }
-}
-
 /// A genetic algorithm with crossover and mutation probabilities fixed for the whole run.
 ///
 /// The algorithm operates on an [`EvolutionModel`], which defines the problem-specific
 /// components such as the crossover and mutation operators, and the score function.
 ///
-/// The algorithm breeds its offspring by a [`Reproduction`], whose parent selector and survival
-/// policy can be replaced through [`reproduction_mut`](GeneticAlgorithm::reproduction_mut).
+/// [`GeneticAlgorithm::new`] creates the algorithm with default settings, and the `with_`
+/// methods change them, rejecting an invalid value where it is set. The algorithm breeds its
+/// offspring by a [`Reproduction`], which selects parents by the mechanism `S` and chooses
+/// survivors by the policy `V`; [`with_selector`](GeneticAlgorithm::with_selector) and
+/// [`with_survival`](GeneticAlgorithm::with_survival) replace them. Stopping belongs to the
+/// model's goal and the progress callback supplied to [`Evolution`].
 ///
 /// For rates that depend on each candidate's parents, see [`AdaptiveGeneticAlgorithm`]. For
 /// switching between crossover and mutation according to genome diversity, see
@@ -85,11 +25,11 @@ impl GeneticAlgorithmParameters {
 ///
 /// const ONE_MAX_LENGTH: usize = 100;
 ///
-/// let mut ga_params = GeneticAlgorithmParameters::default();
-/// ga_params.crossover_rate = 0.7;
-/// ga_params.mutation_rate = 0.2;
-/// ga_params.selection_strategy = SelectionStrategy::Linear(1.25);
-/// let mut ga = GeneticAlgorithm::new(OneMaxEvolutionModel, ga_params)?.into_evolution();
+/// let mut ga = GeneticAlgorithm::new(OneMaxEvolutionModel)
+///     .with_crossover_rate(0.7)?
+///     .with_mutation_rate(0.2)?
+///     .with_selector(LinearSelection::new(1.25)?)
+///     .into_evolution();
 ///
 /// let limits = Limits::new().generations(200);
 /// let solution = ga
@@ -101,57 +41,144 @@ impl GeneticAlgorithmParameters {
 /// ```
 ///
 /// [OneMax example]: https://github.com/Khojasteh/rusty_genes/blob/master/examples/one_max.rs
-pub struct GeneticAlgorithm<M: EvolutionModel> {
+pub struct GeneticAlgorithm<M: EvolutionModel, S = TournamentSelection, V = FamilyCompetition> {
     model: M,
-    parameters: GeneticAlgorithmParameters,
-    elite_count: usize,
+    population_size: usize,
+    elitism_rate: f64,
     rates: FixedRates,
-    reproduction: Reproduction<M::Individual>,
+    reproduction: Reproduction<S, V>,
 }
 
 impl<M: EvolutionModel> GeneticAlgorithm<M> {
-    /// Creates a genetic algorithm that operates on `model` with the given parameters.
+    /// Creates a genetic algorithm that operates on `model` with the default settings.
+    ///
+    /// # Default Settings
+    /// * population size: 100
+    /// * elitism rate: 0.01
+    /// * crossover rate: 0.8
+    /// * mutation rate: 0.1
+    /// * parent selection: tournaments of three, by [`TournamentSelection`]
+    /// * survival: [`FamilyCompetition`]
+    pub fn new(model: M) -> Self {
+        Self {
+            model,
+            population_size: 100,
+            elitism_rate: 0.01,
+            rates: FixedRates::constant(0.8, 0.1),
+            reproduction: Reproduction::new(TournamentSelection::of_positive_size(3)),
+        }
+    }
+}
+
+impl<M: EvolutionModel, S, V> GeneticAlgorithm<M, S, V> {
+    /// Sets the target number of individuals in a full generation.
+    ///
+    /// A generation may be smaller when survival cannot supply enough valid, distinct genomes.
     ///
     /// # Errors
-    /// Returns [`InvalidParameter`] if a parameter is invalid.
-    pub fn new(model: M, parameters: GeneticAlgorithmParameters) -> Result<Self, InvalidParameter> {
-        parameters.validate()?;
-        Ok(Self {
-            model,
-            elite_count: elite_count(parameters.population_size, parameters.elitism_rate),
-            rates: FixedRates::new(parameters.crossover_rate, parameters.mutation_rate)?,
-            reproduction: Reproduction::from_strategy(parameters.selection_strategy)?,
-            parameters,
-        })
+    /// Returns [`InvalidParameter`] if `size` is zero.
+    pub fn with_population_size(mut self, size: usize) -> Result<Self, InvalidParameter> {
+        check_positive_count("population_size", size)?;
+        self.population_size = size;
+        Ok(self)
     }
 
-    /// Returns the parameters the algorithm was created with.
+    /// Returns the fraction of the population reserved for the fittest current individuals.
     #[inline]
-    pub fn parameters(&self) -> &GeneticAlgorithmParameters {
-        &self.parameters
+    pub fn elitism_rate(&self) -> f64 {
+        self.elitism_rate
     }
 
-    /// Returns the rates at which the offspring are bred, which are those of the parameters.
+    /// Sets the fraction of the population reserved for the fittest current individuals.
+    ///
+    /// The elite count is rounded down. Zero disables explicit elite carryover, but the survival
+    /// policy may still retain parents.
+    ///
+    /// # Errors
+    /// Returns [`InvalidParameter`] unless `rate` is in `[0, 1)`.
+    pub fn with_elitism_rate(mut self, rate: f64) -> Result<Self, InvalidParameter> {
+        check_ratio("elitism_rate", rate)?;
+        self.elitism_rate = rate;
+        Ok(self)
+    }
+
+    /// Returns the probability of crossing two parents instead of copying the first.
+    #[inline]
+    pub fn crossover_rate(&self) -> f64 {
+        self.rates.crossover()
+    }
+
+    /// Sets the probability of crossing two parents instead of copying the first.
+    ///
+    /// # Errors
+    /// Returns [`InvalidParameter`] unless `rate` is in `[0, 1]`.
+    pub fn with_crossover_rate(mut self, rate: f64) -> Result<Self, InvalidParameter> {
+        self.rates = FixedRates::new(rate, self.rates.mutation())?;
+        Ok(self)
+    }
+
+    /// Returns the probability of mutating each candidate, including a copied parent.
+    #[inline]
+    pub fn mutation_rate(&self) -> f64 {
+        self.rates.mutation()
+    }
+
+    /// Sets the probability of mutating each candidate, including a copied parent.
+    ///
+    /// # Errors
+    /// Returns [`InvalidParameter`] unless `rate` is in `[0, 1]`.
+    pub fn with_mutation_rate(mut self, rate: f64) -> Result<Self, InvalidParameter> {
+        self.rates = FixedRates::new(self.rates.crossover(), rate)?;
+        Ok(self)
+    }
+
+    /// Returns the rates at which the offspring are bred.
     #[inline]
     pub fn rates(&self) -> &FixedRates {
         &self.rates
     }
 
-    /// Returns the reproduction that breeds the offspring.
-    #[inline]
-    pub fn reproduction(&self) -> &Reproduction<M::Individual> {
-        &self.reproduction
+    /// Replaces the mechanism that selects parents, and returns the algorithm.
+    pub fn with_selector<T>(self, selector: T) -> GeneticAlgorithm<M, T, V>
+    where
+        T: SelectionMechanism<M::Individual>,
+    {
+        GeneticAlgorithm {
+            model: self.model,
+            population_size: self.population_size,
+            elitism_rate: self.elitism_rate,
+            rates: self.rates,
+            reproduction: self.reproduction.with_selector(selector),
+        }
     }
 
-    /// Returns the reproduction that breeds the offspring, to replace its parent selector or
-    /// survival policy.
+    /// Replaces the policy that chooses the survivors, and returns the algorithm.
+    pub fn with_survival<W>(self, survival: W) -> GeneticAlgorithm<M, S, W>
+    where
+        W: SurvivalPolicy<M::Individual>,
+    {
+        GeneticAlgorithm {
+            model: self.model,
+            population_size: self.population_size,
+            elitism_rate: self.elitism_rate,
+            rates: self.rates,
+            reproduction: self.reproduction.with_survival(survival),
+        }
+    }
+
+    /// Returns the reproduction that breeds the offspring.
     #[inline]
-    pub fn reproduction_mut(&mut self) -> &mut Reproduction<M::Individual> {
-        &mut self.reproduction
+    pub fn reproduction(&self) -> &Reproduction<S, V> {
+        &self.reproduction
     }
 }
 
-impl<M: EvolutionModel> EvolutionAlgorithm for GeneticAlgorithm<M> {
+impl<M, S, V> EvolutionAlgorithm for GeneticAlgorithm<M, S, V>
+where
+    M: EvolutionModel,
+    S: SelectionMechanism<M::Individual>,
+    V: SurvivalPolicy<M::Individual>,
+{
     type Model = M;
 
     #[inline]
@@ -161,7 +188,7 @@ impl<M: EvolutionModel> EvolutionAlgorithm for GeneticAlgorithm<M> {
 
     #[inline]
     fn population_size(&self) -> usize {
-        self.parameters.population_size
+        self.population_size
     }
 
     #[inline]
@@ -180,7 +207,8 @@ impl<M: EvolutionModel> EvolutionAlgorithm for GeneticAlgorithm<M> {
         population: &Population<M::Individual>,
         elites: &mut Generation<M::Individual>,
     ) {
-        select_fittest(population, self.elite_count, elites);
+        let count = elite_count(self.population_size, self.elitism_rate);
+        select_fittest(population, count, elites);
     }
 
     #[inline]

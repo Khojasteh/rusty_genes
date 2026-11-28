@@ -75,6 +75,19 @@ impl SelectionStrategy {
     }
 }
 
+/// Delegates to the boxed mechanism, such as one that [`SelectionStrategy::create_selector`]
+/// creates, so that a mechanism chosen at run time can select the parents of an algorithm.
+impl<I: Individual, S: SelectionMechanism<I> + ?Sized> SelectionMechanism<I> for Box<S> {
+    #[inline]
+    fn sampler<'a>(
+        &'a self,
+        population: &'a Population<I>,
+        generation: usize,
+    ) -> Box<dyn Sampler<'a, I> + 'a> {
+        (**self).sampler(population, generation)
+    }
+}
+
 /// Builds a population-specific sampler for selecting parents.
 ///
 /// A mechanism selects from a population through the [`Sampler`] it creates for that
@@ -386,6 +399,11 @@ impl TournamentSelection {
     pub fn new(size: usize) -> Result<Self, InvalidParameter> {
         check_positive_count("tournament size", size)?;
         Ok(Self { size })
+    }
+
+    /// Creates the default tournaments of the algorithms, whose `size` is positive.
+    pub(crate) const fn of_positive_size(size: usize) -> Self {
+        Self { size }
     }
 
     /// Gets the tournament size.

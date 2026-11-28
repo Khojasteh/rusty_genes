@@ -384,9 +384,9 @@ pub fn benchmark_generation_steps<M: Measurement>(
     population_size: usize,
 ) {
     let model = OneMaxEvolutionModel;
-    let mut parameters = GeneticAlgorithmParameters::default();
-    parameters.population_size = population_size;
-    let mut ga = GeneticAlgorithm::new(OneMaxEvolutionModel, parameters).unwrap();
+    let mut ga = GeneticAlgorithm::new(OneMaxEvolutionModel)
+        .with_population_size(population_size)
+        .unwrap();
     let mut rng = Rng::from_seed(0);
     let individuals = (0..population_size)
         .map(|_| OneMax::new_random(&genome_length, &mut rng))
@@ -455,9 +455,9 @@ pub fn benchmark_generation_steps<M: Measurement>(
         });
     }
 
-    let mut parameters = AdaptiveGeneticAlgorithmParameters::default();
-    parameters.population_size = population_size;
-    let mut aga = AdaptiveGeneticAlgorithm::new(OneMaxEvolutionModel, parameters).unwrap();
+    let mut aga = AdaptiveGeneticAlgorithm::new(OneMaxEvolutionModel)
+        .with_population_size(population_size)
+        .unwrap();
     aga.prepare_generation(&state);
 
     group.bench_function("generate_offspring (AGA)", |b| {
@@ -467,16 +467,17 @@ pub fn benchmark_generation_steps<M: Measurement>(
     // The diversity of the population decides whether the algorithm exploits or explores. A low
     // threshold of 1.0 makes it explore any population.
     let dgga = |low_diversity: f64| {
-        let mut parameters = DiversityGuidedGeneticAlgorithmParameters::default();
-        parameters.population_size = population_size;
-        parameters.low_diversity = low_diversity;
-        parameters.high_diversity = parameters.high_diversity.max(low_diversity);
-        let mut dgga =
-            DiversityGuidedGeneticAlgorithm::new(OneMaxEvolutionModel, parameters).unwrap();
+        let default = DiversityGuidedGeneticAlgorithm::new(OneMaxEvolutionModel);
+        let high_diversity = default.high_diversity().max(low_diversity);
+        let mut dgga = default
+            .with_population_size(population_size)
+            .and_then(|dgga| dgga.with_diversity_thresholds(low_diversity, high_diversity))
+            .unwrap();
         dgga.prepare_generation(&state);
         dgga
     };
-    let mut exploiting = dgga(DiversityGuidedGeneticAlgorithmParameters::default().low_diversity);
+    let mut exploiting =
+        dgga(DiversityGuidedGeneticAlgorithm::new(OneMaxEvolutionModel).low_diversity());
     let exploring = dgga(1.0);
     assert!(!exploiting.is_exploring() && exploring.is_exploring());
 
@@ -530,9 +531,8 @@ pub fn benchmark_evolution<M: Measurement>(
     group.sample_size(20);
 
     group.bench_function("GA", |b| {
-        let mut parameters = GeneticAlgorithmParameters::default();
-        parameters.population_size = population_size;
-        let mut evolution = GeneticAlgorithm::new(OneMaxEvolutionModel, parameters)
+        let mut evolution = GeneticAlgorithm::new(OneMaxEvolutionModel)
+            .with_population_size(population_size)
             .unwrap()
             .into_evolution()
             .with_seed(0);
@@ -544,9 +544,8 @@ pub fn benchmark_evolution<M: Measurement>(
     });
 
     group.bench_function("AGA", |b| {
-        let mut parameters = AdaptiveGeneticAlgorithmParameters::default();
-        parameters.population_size = population_size;
-        let mut evolution = AdaptiveGeneticAlgorithm::new(OneMaxEvolutionModel, parameters)
+        let mut evolution = AdaptiveGeneticAlgorithm::new(OneMaxEvolutionModel)
+            .with_population_size(population_size)
             .unwrap()
             .into_evolution()
             .with_seed(0);
@@ -558,13 +557,11 @@ pub fn benchmark_evolution<M: Measurement>(
     });
 
     group.bench_function("DGGA", |b| {
-        let mut parameters = DiversityGuidedGeneticAlgorithmParameters::default();
-        parameters.population_size = population_size;
         // The diversity of the run falls from about 0.5 while it exploits, so it switches to
         // exploring about halfway through.
-        parameters.low_diversity = 0.35;
-        parameters.high_diversity = 0.4;
-        let mut evolution = DiversityGuidedGeneticAlgorithm::new(OneMaxEvolutionModel, parameters)
+        let mut evolution = DiversityGuidedGeneticAlgorithm::new(OneMaxEvolutionModel)
+            .with_population_size(population_size)
+            .and_then(|dgga| dgga.with_diversity_thresholds(0.35, 0.4))
             .unwrap()
             .into_evolution()
             .with_seed(0);
