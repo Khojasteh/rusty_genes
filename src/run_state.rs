@@ -36,17 +36,22 @@ impl<I: Individual> RunState<I> {
 
     /// Replaces the population by `replace` and, if it succeeds, records the new generation.
     ///
+    /// `replace` must either replace the population and return `Ok(())`, or return an error
+    /// without changing the population, as [`Population::advance`] does. The state cannot undo
+    /// a change that `replace` makes before it fails, so such a change would pair the new
+    /// population with the counters, elapsed time, and fittest individual of the previous one.
+    ///
     /// On success, the generation counter is incremented, and the stagnation counter is reset
     /// if the new population is fitter than the
     /// [fittest individual so far](RunState::fittest_so_far), or incremented otherwise.
     ///
     /// # Errors
-    /// Returns the error of `replace`, such as [`EvolutionError::EmptyPopulation`] from
-    /// [`Population::advance`]. In that case, the counters and the fittest individual so far
-    /// are left unchanged.
-    pub fn advance<F>(&mut self, replace: F) -> Result<(), EvolutionError>
+    /// Returns the error of `replace`, such as the [`EmptyPopulation`] of
+    /// [`Population::advance`]. In that case, the counters, the elapsed time, and the fittest
+    /// individual so far are left unchanged.
+    pub fn advance<F, E>(&mut self, replace: F) -> Result<(), E>
     where
-        F: FnOnce(&mut Population<I>) -> Result<(), EvolutionError>,
+        F: FnOnce(&mut Population<I>) -> Result<(), E>,
     {
         replace(&mut self.population)?;
         self.generation += 1;

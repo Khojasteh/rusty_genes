@@ -42,8 +42,8 @@ impl SelectionStrategy {
     /// Validates the parameters of the strategy.
     ///
     /// # Errors
-    /// Returns [`EvolutionError::InvalidParameter`] if a parameter of the strategy is invalid.
-    pub fn validate(&self) -> Result<(), EvolutionError> {
+    /// Returns [`InvalidParameter`] if a parameter of the strategy is invalid.
+    pub fn validate(&self) -> Result<(), InvalidParameter> {
         match *self {
             Self::Tournament(size) => TournamentSelection::new(size).map(drop),
             Self::RouletteWheel | Self::Rank => Ok(()),
@@ -58,10 +58,10 @@ impl SelectionStrategy {
     /// Creates the selection mechanism of the strategy.
     ///
     /// # Errors
-    /// Returns [`EvolutionError::InvalidParameter`] if a parameter of the strategy is invalid.
+    /// Returns [`InvalidParameter`] if a parameter of the strategy is invalid.
     pub fn create_selector<I: Individual>(
         &self,
-    ) -> Result<Box<dyn SelectionMechanism<I>>, EvolutionError> {
+    ) -> Result<Box<dyn SelectionMechanism<I>>, InvalidParameter> {
         Ok(match *self {
             Self::Tournament(size) => Box::new(TournamentSelection::new(size)?),
             Self::RouletteWheel => Box::new(RouletteWheelSelection::new()),
@@ -382,9 +382,9 @@ impl TournamentSelection {
     /// Creates a new instance with the given tournament size.
     ///
     /// # Errors
-    /// Returns [`EvolutionError::InvalidParameter`] if `size` is zero.
-    pub fn new(size: usize) -> Result<Self, EvolutionError> {
-        Self::check_size(size)?;
+    /// Returns [`InvalidParameter`] if `size` is zero.
+    pub fn new(size: usize) -> Result<Self, InvalidParameter> {
+        check_positive_count("tournament size", size)?;
         Ok(Self { size })
     }
 
@@ -396,20 +396,10 @@ impl TournamentSelection {
     /// Sets the tournament size.
     ///
     /// # Errors
-    /// Returns [`EvolutionError::InvalidParameter`] if `size` is zero.
-    pub fn set_size(&mut self, size: usize) -> Result<(), EvolutionError> {
-        Self::check_size(size)?;
+    /// Returns [`InvalidParameter`] if `size` is zero.
+    pub fn set_size(&mut self, size: usize) -> Result<(), InvalidParameter> {
+        check_positive_count("tournament size", size)?;
         self.size = size;
-        Ok(())
-    }
-
-    fn check_size(size: usize) -> Result<(), EvolutionError> {
-        if size == 0 {
-            return Err(EvolutionError::invalid_parameter(
-                "tournament size",
-                "must be positive",
-            ));
-        }
         Ok(())
     }
 }
@@ -567,10 +557,10 @@ impl BoltzmannSelection {
     /// temperature fixed, and a value above 1 heats the selection towards uniform probabilities.
     ///
     /// # Errors
-    /// Returns [`EvolutionError::InvalidParameter`] if a parameter is invalid.
-    pub fn new(temperature: f64, cooling_rate: f64) -> Result<Self, EvolutionError> {
-        Self::check_positive("temperature", temperature)?;
-        Self::check_positive("cooling rate", cooling_rate)?;
+    /// Returns [`InvalidParameter`] if a parameter is invalid.
+    pub fn new(temperature: f64, cooling_rate: f64) -> Result<Self, InvalidParameter> {
+        check_positive_finite("temperature", temperature)?;
+        check_positive_finite("cooling rate", cooling_rate)?;
         Ok(Self {
             initial_temperature: temperature,
             cooling_rate,
@@ -608,26 +598,15 @@ impl BoltzmannSelection {
     /// Sets the cooling rate.
     ///
     /// # Errors
-    /// Returns [`EvolutionError::InvalidParameter`] if `cooling_rate` is not positive and finite.
-    pub fn set_cooling_rate(&mut self, cooling_rate: f64) -> Result<(), EvolutionError> {
-        Self::check_positive("cooling rate", cooling_rate)?;
+    /// Returns [`InvalidParameter`] if `cooling_rate` is not positive and finite.
+    pub fn set_cooling_rate(&mut self, cooling_rate: f64) -> Result<(), InvalidParameter> {
+        check_positive_finite("cooling rate", cooling_rate)?;
         self.cooling_rate = cooling_rate;
         *self
             .cooled
             .get_mut()
             .unwrap_or_else(PoisonError::into_inner) = (0, self.initial_temperature);
         Ok(())
-    }
-
-    fn check_positive(name: &'static str, value: f64) -> Result<(), EvolutionError> {
-        if value > 0.0 && value.is_finite() {
-            Ok(())
-        } else {
-            Err(EvolutionError::invalid_parameter(
-                name,
-                "must be positive and finite",
-            ))
-        }
     }
 }
 
@@ -725,9 +704,9 @@ impl ElitistSelection {
     /// Creates a new instance.
     ///
     /// # Errors
-    /// Returns [`EvolutionError::InvalidParameter`] if `ratio` is not between 0.0 (inclusive)
+    /// Returns [`InvalidParameter`] if `ratio` is not between 0.0 (inclusive)
     /// and 1.0 (exclusive).
-    pub fn new(ratio: f64) -> Result<Self, EvolutionError> {
+    pub fn new(ratio: f64) -> Result<Self, InvalidParameter> {
         check_ratio("elitist selection ratio", ratio)?;
         Ok(Self { ratio })
     }
@@ -741,9 +720,9 @@ impl ElitistSelection {
     /// effect from the next population.
     ///
     /// # Errors
-    /// Returns [`EvolutionError::InvalidParameter`] if `ratio` is not between 0.0 (inclusive)
+    /// Returns [`InvalidParameter`] if `ratio` is not between 0.0 (inclusive)
     /// and 1.0 (exclusive).
-    pub fn set_ratio(&mut self, ratio: f64) -> Result<(), EvolutionError> {
+    pub fn set_ratio(&mut self, ratio: f64) -> Result<(), InvalidParameter> {
         check_ratio("elitist selection ratio", ratio)?;
         self.ratio = ratio;
         Ok(())
@@ -849,9 +828,9 @@ impl LinearSelection {
     /// Creates a new instance with the given selective pressure.
     ///
     /// # Errors
-    /// Returns [`EvolutionError::InvalidParameter`] if `pressure` is not between 1.0 and 2.0,
+    /// Returns [`InvalidParameter`] if `pressure` is not between 1.0 and 2.0,
     /// inclusive.
-    pub fn new(pressure: f64) -> Result<Self, EvolutionError> {
+    pub fn new(pressure: f64) -> Result<Self, InvalidParameter> {
         Self::check_pressure(pressure)?;
         Ok(Self { pressure })
     }
@@ -864,22 +843,22 @@ impl LinearSelection {
     /// Sets the selective pressure, which takes effect from the next population.
     ///
     /// # Errors
-    /// Returns [`EvolutionError::InvalidParameter`] if `pressure` is not between 1.0 and 2.0,
+    /// Returns [`InvalidParameter`] if `pressure` is not between 1.0 and 2.0,
     /// inclusive.
-    pub fn set_pressure(&mut self, pressure: f64) -> Result<(), EvolutionError> {
+    pub fn set_pressure(&mut self, pressure: f64) -> Result<(), InvalidParameter> {
         Self::check_pressure(pressure)?;
         self.pressure = pressure;
         Ok(())
     }
 
-    fn check_pressure(pressure: f64) -> Result<(), EvolutionError> {
+    fn check_pressure(pressure: f64) -> Result<(), InvalidParameter> {
         if (1.0..=2.0).contains(&pressure) {
             Ok(())
         } else {
-            Err(EvolutionError::invalid_parameter(
-                "selective pressure",
-                "must be between 1.0 and 2.0, inclusive",
-            ))
+            Err(InvalidParameter {
+                name: "selective pressure",
+                constraint: "must be between 1.0 and 2.0, inclusive",
+            })
         }
     }
 }

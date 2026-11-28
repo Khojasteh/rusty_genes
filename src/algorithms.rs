@@ -104,15 +104,19 @@ pub trait EvolutionAlgorithm {
     /// [`Evolution`] records the new generation in the [`RunState`] of the run once the
     /// population is replaced.
     ///
+    /// An implementation must either replace the population and return `Ok(())`, or return an
+    /// error without changing the population, as [`RunState::advance`] requires.
+    ///
     /// # Errors
-    /// Returns [`EvolutionError::EmptyPopulation`] if the next generation is empty.
+    /// Returns [`EvolutionError::EmptyPopulation`] if the next generation is empty, leaving the
+    /// population unchanged.
     #[inline]
     fn replace_population(
         &self,
         population: &mut Population<IndividualOf<Self>>,
         offspring: &mut Generation<IndividualOf<Self>>,
     ) -> Result<(), EvolutionError> {
-        population.advance(offspring)
+        population.advance(offspring).map_err(EvolutionError::from)
     }
 }
 

@@ -75,7 +75,7 @@ fn invalid_parameters_and_invalid_initial_genomes_are_rejected() {
                 WeightedBits::new(vec![1.0], Objective::Maximize),
                 configuration
             ),
-            Err(EvolutionError::InvalidParameter { name, .. }) if name == expected
+            Err(InvalidParameter { name, .. }) if name == expected
         ));
     }
     fn invalid_aga(
@@ -89,7 +89,7 @@ fn invalid_parameters_and_invalid_initial_genomes_are_rejected() {
                 WeightedBits::new(vec![1.0], Objective::Maximize),
                 configuration
             ),
-            Err(EvolutionError::InvalidParameter { name, .. }) if name == expected
+            Err(InvalidParameter { name, .. }) if name == expected
         ));
     }
     fn invalid_dgga(
@@ -103,7 +103,7 @@ fn invalid_parameters_and_invalid_initial_genomes_are_rejected() {
                 WeightedBits::new(vec![1.0], Objective::Maximize),
                 configuration
             ),
-            Err(EvolutionError::InvalidParameter { name, .. }) if name == expected
+            Err(InvalidParameter { name, .. }) if name == expected
         ));
     }
     invalid_ga("population_size", |p| p.population_size = 0);

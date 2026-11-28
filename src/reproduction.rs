@@ -31,8 +31,8 @@ impl<I: Individual> Reproduction<I> {
     /// Creates a reproduction that selects parents by the mechanism of `strategy`.
     ///
     /// # Errors
-    /// Returns [`EvolutionError::InvalidParameter`] if a parameter of the strategy is invalid.
-    pub fn from_strategy(strategy: SelectionStrategy) -> Result<Self, EvolutionError> {
+    /// Returns [`InvalidParameter`] if a parameter of the strategy is invalid.
+    pub fn from_strategy(strategy: SelectionStrategy) -> Result<Self, InvalidParameter> {
         Ok(Self::with_boxed_selector(strategy.create_selector()?))
     }
 
@@ -203,9 +203,9 @@ impl FixedRates {
     /// candidate or a copied parent, independently of whether crossover occurred.
     ///
     /// # Errors
-    /// Returns [`EvolutionError::InvalidParameter`] unless both rates are between 0.0 and 1.0,
+    /// Returns [`InvalidParameter`] unless both rates are between 0.0 and 1.0,
     /// inclusive.
-    pub fn new(crossover: f64, mutation: f64) -> Result<Self, EvolutionError> {
+    pub fn new(crossover: f64, mutation: f64) -> Result<Self, InvalidParameter> {
         check_probability("crossover_rate", crossover)?;
         check_probability("mutation_rate", mutation)?;
         Ok(Self::constant(crossover, mutation))

@@ -31,8 +31,8 @@ impl<I: Individual> Population<I> {
     /// [`Hash`](std::hash::Hash) values (see [`Individual`]).
     ///
     /// # Errors
-    /// Returns [`EvolutionError::EmptyPopulation`] if no valid individual is given.
-    pub fn new(individuals: Vec<I>) -> Result<Self, EvolutionError> {
+    /// Returns [`EmptyPopulation`] if no valid individual is given.
+    pub fn new(individuals: Vec<I>) -> Result<Self, EmptyPopulation> {
         Self::with_objective(individuals, Objective::Maximize)
     }
 
@@ -44,11 +44,11 @@ impl<I: Individual> Population<I> {
     /// when the population is [replaced](Self::replace) or [advanced](Self::advance).
     ///
     /// # Errors
-    /// Returns [`EvolutionError::EmptyPopulation`] if no valid individual is given.
+    /// Returns [`EmptyPopulation`] if no valid individual is given.
     pub fn with_objective(
         mut individuals: Vec<I>,
         objective: Objective,
-    ) -> Result<Self, EvolutionError> {
+    ) -> Result<Self, EmptyPopulation> {
         normalize(&mut individuals, objective)?;
         Ok(Self {
             individuals,
@@ -67,9 +67,9 @@ impl<I: Individual> Population<I> {
     /// again.
     ///
     /// # Errors
-    /// Returns [`EvolutionError::EmptyPopulation`] if `offspring` contains no valid individual.
+    /// Returns [`EmptyPopulation`] if `offspring` contains no valid individual.
     /// In that case, the population is left unchanged and `offspring` is left empty.
-    pub fn replace(&mut self, offspring: &mut Vec<I>) -> Result<(), EvolutionError> {
+    pub fn replace(&mut self, offspring: &mut Vec<I>) -> Result<(), EmptyPopulation> {
         normalize(offspring, self.objective)?;
         std::mem::swap(&mut self.individuals, offspring);
         self.stats = OnceLock::new();
@@ -82,11 +82,11 @@ impl<I: Individual> Population<I> {
     /// The individuals are sorted as in [`Population::new`].
     ///
     /// # Errors
-    /// Returns [`EvolutionError::EmptyPopulation`] if `generation` is empty. In that case, the
+    /// Returns [`EmptyPopulation`] if `generation` is empty. In that case, the
     /// population is left unchanged.
-    pub fn advance(&mut self, generation: &mut Generation<I>) -> Result<(), EvolutionError> {
+    pub fn advance(&mut self, generation: &mut Generation<I>) -> Result<(), EmptyPopulation> {
         if generation.is_empty() {
-            return Err(EvolutionError::EmptyPopulation);
+            return Err(EmptyPopulation);
         }
         generation.move_into(&mut self.individuals);
         sort(&mut self.individuals, self.objective);
@@ -138,7 +138,7 @@ impl<I: Individual> Deref for Population<I> {
 }
 
 impl<I: Individual> TryFrom<Vec<I>> for Population<I> {
-    type Error = EvolutionError;
+    type Error = EmptyPopulation;
 
     #[inline]
     fn try_from(individuals: Vec<I>) -> Result<Self, Self::Error> {
@@ -156,16 +156,16 @@ impl<I: Individual> From<Population<I>> for Vec<I> {
 /// Removes invalid and duplicate individuals and sorts the rest by score.
 ///
 /// # Errors
-/// Returns [`EvolutionError::EmptyPopulation`] if no individual remains.
+/// Returns [`EmptyPopulation`] if no individual remains.
 fn normalize<I: Individual>(
     individuals: &mut Vec<I>,
     objective: Objective,
-) -> Result<(), EvolutionError> {
+) -> Result<(), EmptyPopulation> {
     individuals.retain(Individual::is_valid);
     sort(individuals, objective);
     remove_duplicates(individuals);
     if individuals.is_empty() {
-        Err(EvolutionError::EmptyPopulation)
+        Err(EmptyPopulation)
     } else {
         Ok(())
     }
