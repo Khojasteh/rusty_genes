@@ -258,7 +258,7 @@ fn replace_without_valid_offspring_leaves_population_unchanged() {
 #[test]
 fn advance_sorts_a_generation_and_empties_it_for_the_next() {
     let mut population = Population::new(vec![mock(1, 2.0)]).unwrap();
-    let mut generation = Generation::new(3);
+    let mut generation = Generation::new(3, Duplicates::Deny);
     for individual in [mock(2, 3.0), mock(3, 1.0), mock(4, 2.0)] {
         assert!(generation.insert(individual));
     }
@@ -278,7 +278,7 @@ fn advance_sorts_a_generation_and_empties_it_for_the_next() {
 fn advance_with_an_empty_generation_leaves_population_unchanged() {
     let mut population = Population::new(vec![mock(1, 1.0)]).unwrap();
 
-    let result = population.advance(&mut Generation::new(2));
+    let result = population.advance(&mut Generation::new(2, Duplicates::Deny));
 
     assert_eq!(result, Err(EmptyPopulation));
     assert_eq!(population.fittest().id, 1);

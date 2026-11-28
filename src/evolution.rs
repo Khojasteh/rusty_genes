@@ -383,8 +383,11 @@ impl<A: EvolutionAlgorithm, P> Evolution<A, P> {
         algorithm.start_run();
         let mut initial_population = starting_individuals(algorithm, &mut rng)?;
         algorithm.evaluate_initial(&mut initial_population, &mut rng)?;
-        let population =
-            Population::with_objective(initial_population, algorithm.model().objective())?;
+        let population = Population::with_options(
+            initial_population,
+            algorithm.model().objective(),
+            algorithm.duplicates(),
+        )?;
         let goal_score = algorithm.model().goal_score(&population);
         if let Some(goal) = goal_score {
             assert!(
@@ -393,7 +396,9 @@ impl<A: EvolutionAlgorithm, P> Evolution<A, P> {
             );
         }
         let mut state = RunState::started_at(population, started);
-        let mut offspring = Generation::new(algorithm.population_size());
+        let mut offspring = state
+            .population()
+            .next_generation(algorithm.population_size());
 
         let reason = loop {
             if goal_score.is_some_and(|goal| {

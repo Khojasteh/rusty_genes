@@ -159,6 +159,7 @@ pub struct DiversityGuidedGeneticAlgorithm<
 > {
     model: M,
     population_size: usize,
+    duplicates: Duplicates,
     elitism_rate: f64,
     low_diversity: f64,
     high_diversity: f64,
@@ -183,6 +184,7 @@ impl<M: DiversityModel> DiversityGuidedGeneticAlgorithm<M> {
     ///
     /// # Default Settings
     /// * population size: 100
+    /// * duplicates: [`Duplicates::Deny`]
     /// * elitism rate: 0.01
     /// * low diversity: 0.000005
     /// * high diversity: 0.25
@@ -192,6 +194,7 @@ impl<M: DiversityModel> DiversityGuidedGeneticAlgorithm<M> {
         Self {
             model,
             population_size: 100,
+            duplicates: Duplicates::Deny,
             elitism_rate: 0.01,
             low_diversity: 5e-6,
             high_diversity: 0.25,
@@ -204,7 +207,8 @@ impl<M: DiversityModel> DiversityGuidedGeneticAlgorithm<M> {
 impl<M: DiversityModel, S, V> DiversityGuidedGeneticAlgorithm<M, S, V> {
     /// Sets the target number of individuals in a full generation.
     ///
-    /// A generation may be smaller when survival cannot supply enough valid, distinct genomes.
+    /// A generation may be smaller when survival cannot supply enough valid individuals, such
+    /// as under [`Duplicates::Deny`].
     ///
     /// # Errors
     /// Returns [`InvalidParameter`] if `size` is zero.
@@ -212,6 +216,12 @@ impl<M: DiversityModel, S, V> DiversityGuidedGeneticAlgorithm<M, S, V> {
         check_positive_count("population_size", size)?;
         self.population_size = size;
         Ok(self)
+    }
+
+    /// Chooses whether equal genomes may occupy separate places in the populations of its runs.
+    pub fn with_duplicates(mut self, duplicates: Duplicates) -> Self {
+        self.duplicates = duplicates;
+        self
     }
 
     /// Returns the fraction of the population reserved for the fittest current individuals.
@@ -302,6 +312,7 @@ impl<M: DiversityModel, S, V> DiversityGuidedGeneticAlgorithm<M, S, V> {
         DiversityGuidedGeneticAlgorithm {
             model: self.model,
             population_size: self.population_size,
+            duplicates: self.duplicates,
             elitism_rate: self.elitism_rate,
             low_diversity: self.low_diversity,
             high_diversity: self.high_diversity,
@@ -318,6 +329,7 @@ impl<M: DiversityModel, S, V> DiversityGuidedGeneticAlgorithm<M, S, V> {
         DiversityGuidedGeneticAlgorithm {
             model: self.model,
             population_size: self.population_size,
+            duplicates: self.duplicates,
             elitism_rate: self.elitism_rate,
             low_diversity: self.low_diversity,
             high_diversity: self.high_diversity,
@@ -349,6 +361,11 @@ where
     #[inline]
     fn population_size(&self) -> usize {
         self.population_size
+    }
+
+    #[inline]
+    fn duplicates(&self) -> Duplicates {
+        self.duplicates
     }
 
     #[inline]

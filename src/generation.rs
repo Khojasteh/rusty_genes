@@ -7,8 +7,8 @@ use std::{
 
 /// The next generation of a population while a [`SurvivalPolicy`] chooses its individuals.
 ///
-/// Like a [`Population`], a generation holds only valid and distinct individuals, and it holds
-/// at most its [size](Generation::size). It keeps the individuals in the order they were added;
+/// Like a [`Population`], a generation holds only valid individuals and applies a duplicates
+/// rule. It holds at most its [size](Generation::size). It keeps the individuals in the order they were added;
 /// the population that the generation becomes sorts them by score.
 ///
 /// # Example
@@ -31,7 +31,7 @@ use std::{
 ///     }
 /// }
 ///
-/// let mut generation = Generation::new(2);
+/// let mut generation = Generation::new(2, Duplicates::Deny);
 /// assert!(generation.insert(Number(1.0)));
 /// assert!(!generation.insert(Number(1.0))); // A duplicate.
 /// assert!(!generation.insert(Number(f64::NAN))); // Invalid.
@@ -42,19 +42,33 @@ use std::{
 /// ```
 pub struct Generation<I: Individual> {
     individuals: Vec<I>,
+    // The position in the replaced population of each individual added by `insert_member`.
+    members: Vec<Option<usize>>,
     index: HashIndex,
     size: usize,
+    duplicates: Duplicates,
 }
 
 impl<I: Individual> Generation<I> {
-    /// Creates an empty generation that holds at most `size` individuals.
-    /// A size of zero is allowed and makes it full immediately.
-    pub fn new(size: usize) -> Self {
+    /// Creates an empty generation that holds at most `size` individuals under the `duplicates`
+    /// rule. A size of zero is allowed and makes it full immediately.
+    ///
+    /// A generation that replaces a population normally has the population's rule, which
+    /// [`Population::next_generation`] gives it.
+    pub fn new(size: usize, duplicates: Duplicates) -> Self {
         Self {
             individuals: Vec::with_capacity(size),
+            members: Vec::with_capacity(size),
             index: HashIndex::default(),
             size,
+            duplicates,
         }
+    }
+
+    /// Returns whether this generation accepts repeated genomes.
+    #[inline]
+    pub fn duplicates(&self) -> Duplicates {
+        self.duplicates
     }
 
     /// Returns the number of individuals in a full generation.
@@ -74,18 +88,42 @@ impl<I: Individual> Generation<I> {
         self.position_of(individual, hash_of(individual)).is_some()
     }
 
-    /// Adds `individual` and returns [`true`] if it is valid, distinct, and there is room.
-    /// Otherwise returns [`false`] without changing the generation.
+    /// Adds `individual` and returns `true` if it is valid, its [`Duplicates`] rule admits it,
+    /// and there is room. Otherwise returns `false` without changing the generation. Under
+    /// [`Duplicates::Deny`], the first accepted copy keeps its place even if a later copy scores
+    /// better.
     pub fn insert(&mut self, individual: I) -> bool {
         let hash = hash_of(&individual);
         self.insert_hashed(individual, hash)
+    }
+
+    /// Adds a clone of the individual at `index` of `population` as [`insert`](Self::insert)
+    /// does, and records that it is that member of the population.
+    ///
+    /// `population` must be the population that this generation will replace. Use this method
+    /// rather than `insert` to carry members over, such as elites: under
+    /// [`Duplicates::Allow`], the built-in [survival policies](SurvivalPolicy), and custom ones
+    /// through [`member_index`](Self::member_index), then know which occurrence of a repeated
+    /// genome the generation holds, and do not add that occurrence again. A copy added by `insert` is instead taken to be the first such occurrence with the
+    /// same genome and score that the policy adds.
+    ///
+    /// # Panics
+    /// Panics if `index` is out of bounds of `population`.
+    pub fn insert_member(&mut self, population: &Population<I>, index: usize) -> bool {
+        let member = &population[index];
+        let hash = hash_of(member);
+        let accepted = self.accepts(member, hash);
+        if accepted {
+            self.push(member.clone(), hash, Some(index));
+        }
+        accepted
     }
 
     /// Adds `individual`, whose hash by [`hash_of`] is `hash`, as [`insert`](Self::insert) does.
     pub(crate) fn insert_hashed(&mut self, individual: I, hash: u64) -> bool {
         let accepted = self.accepts(&individual, hash);
         if accepted {
-            self.push(individual, hash);
+            self.push(individual, hash, None);
         }
         accepted
     }
@@ -95,7 +133,7 @@ impl<I: Individual> Generation<I> {
     pub(crate) fn insert_clone_hashed(&mut self, individual: &I, hash: u64) -> bool {
         let accepted = self.accepts(individual, hash);
         if accepted {
-            self.push(individual.clone(), hash);
+            self.push(individual.clone(), hash, None);
         }
         accepted
     }
@@ -103,18 +141,36 @@ impl<I: Individual> Generation<I> {
     /// Returns whether [`insert`](Self::insert) would add `individual`, whose hash by
     /// [`hash_of`] is `hash`.
     fn accepts(&self, individual: &I, hash: u64) -> bool {
-        !self.is_full() && individual.is_valid() && self.position_of(individual, hash).is_none()
+        !self.is_full()
+            && individual.is_valid()
+            && (self.duplicates == Duplicates::Allow
+                || self.position_of(individual, hash).is_none())
     }
 
-    fn push(&mut self, individual: I, hash: u64) {
+    fn push(&mut self, individual: I, hash: u64, member: Option<usize>) {
         self.index.insert(hash, self.individuals.len());
         self.individuals.push(individual);
+        self.members.push(member);
     }
 
     /// Removes every individual from the generation, keeping its size.
     pub fn clear(&mut self) {
         self.individuals.clear();
+        self.members.clear();
         self.index.clear();
+    }
+
+    /// Returns the index in the replaced population of the member that the individual at
+    /// `position` was copied from, if [`insert_member`](Self::insert_member) added it, or
+    /// [`None`] if another method added it.
+    ///
+    /// A [survival policy](SurvivalPolicy) can use it to tell which occurrence of a repeated
+    /// genome the generation already holds, such as an elite, as the built-in policies do.
+    ///
+    /// # Panics
+    /// Panics if `position` is out of bounds.
+    pub fn member_index(&self, position: usize) -> Option<usize> {
+        self.members[position]
     }
 
     /// Moves the individuals of the generation into `individuals`, replacing its content, and
@@ -122,6 +178,17 @@ impl<I: Individual> Generation<I> {
     pub(crate) fn move_into(&mut self, individuals: &mut Vec<I>) {
         std::mem::swap(&mut self.individuals, individuals);
         self.clear();
+    }
+
+    /// Returns the first position whose individual has `hash` and satisfies `is_match`.
+    pub(crate) fn find_hashed(
+        &self,
+        hash: u64,
+        mut is_match: impl FnMut(usize, &I) -> bool,
+    ) -> Option<usize> {
+        self.index.find(hash, |position| {
+            is_match(position, &self.individuals[position])
+        })
     }
 
     fn position_of(&self, individual: &I, hash: u64) -> Option<usize> {

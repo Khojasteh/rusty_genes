@@ -144,7 +144,7 @@ fn failed_offspring_evaluation_preserves_elites_and_does_not_call_survival() {
     let reproduction = Reproduction::new(TournamentSelection::new(2).unwrap())
         .with_survival(CountingSurvival(survival_calls.clone()));
     let state = RunState::new(Population::new(vec![evaluated(1), evaluated(2)]).unwrap());
-    let mut next = Generation::new(3);
+    let mut next = Generation::new(3, Duplicates::Deny);
     next.insert(evaluated(2));
     let before = snapshot(&next);
     let population_before = snapshot(state.population());

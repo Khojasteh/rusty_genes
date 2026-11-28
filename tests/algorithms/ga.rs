@@ -28,7 +28,7 @@ fn breeding_fills_the_slot_after_elites() {
             .unwrap();
         let state = RunState::new(Population::with_objective(individuals, objective).unwrap());
         algorithm.prepare_generation(&state);
-        let mut offspring = Generation::new(4);
+        let mut offspring = Generation::new(4, Duplicates::Deny);
         algorithm.select_elites(state.population(), &mut offspring);
         assert_eq!(
             offspring.iter().map(Individual::score).collect::<Vec<_>>(),

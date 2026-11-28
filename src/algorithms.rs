@@ -32,6 +32,15 @@ pub trait EvolutionAlgorithm {
     /// Returns the number of individuals in a full generation.
     fn population_size(&self) -> usize;
 
+    /// Returns whether equal genomes may occupy separate places in the populations and
+    /// generations of a run.
+    ///
+    /// [`Evolution`] reads this when it forms the initial population, and the rule stays fixed
+    /// for that run. The default is [`Duplicates::Deny`].
+    fn duplicates(&self) -> Duplicates {
+        Duplicates::Deny
+    }
+
     /// Converts the algorithm into an [`Evolution`] that runs it.
     fn into_evolution(self) -> Evolution<Self>
     where
@@ -86,13 +95,15 @@ pub trait EvolutionAlgorithm {
     /// to `elites`, which is empty and holds at most
     /// [`population_size`](EvolutionAlgorithm::population_size) individuals.
     ///
-    /// The default implementation adds the fittest individual.
+    /// Add each elite by [`Generation::insert_member`], so that a survival policy can tell it
+    /// apart from another occurrence of the same genome and score. The default implementation
+    /// adds the fittest individual.
     fn select_elites(
         &self,
         population: &Population<IndividualOf<Self>>,
         elites: &mut Generation<IndividualOf<Self>>,
     ) {
-        elites.insert(population.fittest().clone());
+        elites.insert_member(population, population.len() - 1);
     }
 
     /// Breeds new individuals from the population of `state` and adds them to `offspring`, up
@@ -150,7 +161,7 @@ fn select_fittest<I: Individual>(
     elites: &mut Generation<I>,
 ) {
     let start = population.len().saturating_sub(count);
-    for elite in &population[start..] {
-        elites.insert(elite.clone());
+    for index in start..population.len() {
+        elites.insert_member(population, index);
     }
 }
