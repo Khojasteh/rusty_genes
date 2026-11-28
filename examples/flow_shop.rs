@@ -221,14 +221,14 @@ impl EvolutionModel for FlowShopModel {
     ///
     /// Order crossover keeps every job exactly once, as a valid schedule requires.
     fn crossover(&self, parent1: &Schedule, parent2: &Schedule, rng: &mut Rng) -> Schedule {
-        CrossoverStrategy::Order
+        PermutationCrossoverStrategy::Order
             .crossover(&parent1.jobs, &parent2.jobs, rng)
             .into()
     }
 
     /// Moves one job to another position, exploring a neighboring order without losing a job.
     fn mutate(&self, schedule: &mut Schedule, rng: &mut Rng) {
-        MutationStrategy::Insertion.mutate(&mut schedule.jobs, rng);
+        PermutationMutationStrategy::Insertion.mutate(&mut schedule.jobs, rng);
         // The changed order needs a fresh makespan before it can compete with its parents.
         schedule.makespan = f64::NAN;
     }

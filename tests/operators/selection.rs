@@ -233,6 +233,11 @@ fn selection_parameters_are_validated() {
     assert!(ElitistSelection::new(1.0).is_err());
     assert!(SelectionStrategy::Linear(f64::NAN).validate().is_err());
     assert!(SelectionStrategy::Rank.validate().is_ok());
+    assert!(
+        SelectionStrategy::Elitist(1.0)
+            .create_selector::<BitGenome>()
+            .is_err()
+    );
 }
 
 #[test]

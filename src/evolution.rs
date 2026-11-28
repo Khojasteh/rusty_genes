@@ -42,24 +42,32 @@ use std::{
 /// [elapsed time](RunState::elapsed).
 ///
 /// # Example
-/// Runs the genetic algorithm on the model of the [OneMax example].
+/// Runs the genetic algorithm on OneMax, which searches for a string of bits that are all
+/// `true`.
 /// ```
-/// # mod one_max { include!("../examples/one_max.rs"); }
-/// # use one_max::*;
 /// use rusty_genes::*;
 ///
-/// let mut evolution = GeneticAlgorithm::new(OneMaxEvolutionModel)
+/// // Count the `true` bits; a string of 50 bits reaches the goal when all are `true`.
+/// let model = GenomeModel::new(
+///     |bits: &Vec<bool>, _: &mut Rng| Ok(bits.iter().filter(|&&bit| bit).count() as f64),
+///     |first: &Vec<bool>, second: &Vec<bool>, rng: &mut Rng| {
+///         PositionalCrossoverStrategy::SinglePoint.crossover(first, second, rng)
+///     },
+///     |bits: &mut Vec<bool>, rng: &mut Rng| BinaryMutationStrategy::BitFlip.mutate(bits, rng),
+/// )
+/// .with_goal(50.0)?;
+/// let mut evolution = GeneticAlgorithm::new(model)
 ///     .into_evolution()
 ///     .with_seed(42)
 ///     .with_generation_limit(100)
 ///     .with_progress(|state| println!("{}: {}", state.generation(), state.fittest_so_far().score()));
 ///
-/// let best = evolution.run(&50)?.into_fittest_so_far();
+/// let best = evolution
+///     .run_with(|_, _, rng| Ok(ScoredGenome::new((0..50).map(|_| rng.random_bool(0.5)).collect())))?
+///     .into_fittest_so_far();
 /// assert_eq!(best.genome().len(), 50);
 /// # Ok::<(), EvolutionError>(())
 /// ```
-///
-/// [OneMax example]: https://github.com/Khojasteh/rusty_genes/blob/master/examples/one_max.rs
 pub struct Evolution<A: EvolutionAlgorithm, P = fn(&RunState<IndividualOf<A>>)> {
     algorithm: A,
     seed: Option<u64>,
@@ -179,13 +187,16 @@ impl<A: EvolutionAlgorithm, P> Evolution<A, P> {
     ///
     /// # Example
     /// ```
-    /// # mod one_max { include!("../examples/one_max.rs"); }
-    /// # use one_max::*;
     /// use rusty_genes::*;
     /// use std::ops::ControlFlow;
     ///
+    /// # let model = GenomeModel::new(
+    /// #     |bits: &Vec<bool>, _: &mut Rng| Ok(bits.iter().filter(|&&bit| bit).count() as f64),
+    /// #     |first: &Vec<bool>, _: &Vec<bool>, _: &mut Rng| first.clone(),
+    /// #     |bits: &mut Vec<bool>, rng: &mut Rng| BinaryMutationStrategy::FlipOneBit.mutate(bits, rng),
+    /// # );
     /// let mut best_scores = Vec::new();
-    /// let outcome = GeneticAlgorithm::new(OneMaxEvolutionModel)
+    /// let outcome = GeneticAlgorithm::new(model)
     ///     .into_evolution()
     ///     .with_seed(7)
     ///     .with_progress(|state| {
@@ -197,7 +208,7 @@ impl<A: EvolutionAlgorithm, P> Evolution<A, P> {
     ///         }
     ///     })
     ///     .with_generation_limit(1000)
-    ///     .evolve_individual(OneMax::from(vec![false; 10]))?;
+    ///     .run_with(|_, _, _| Ok(ScoredGenome::new(vec![false; 10])))?;
     /// assert_eq!(best_scores.len(), outcome.state().generation() + 1);
     /// # Ok::<(), EvolutionError>(())
     /// ```

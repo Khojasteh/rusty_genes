@@ -1,14 +1,16 @@
 use super::*;
 use std::{hash::Hash, ops::Range};
 
-/// Ways to combine two equal-length parent genomes into one offspring.
+/// Strategies for combining two parents that are permutations of the same genes.
 ///
-/// These strategies are mainly applicable to permutation-based problems where each gene in a
-/// genome represents a unique element of the solution. For genomes in which genes repeat, see
-/// [`crossover_with_repetition`](CrossoverStrategy::crossover_with_repetition).
+/// Every strategy keeps each gene of the parents in the offspring, so the offspring is a
+/// permutation of the same genes. Use [`crossover`](Self::crossover) for permutations of
+/// distinct genes, and [`crossover_with_repetition`](Self::crossover_with_repetition) when genes
+/// repeat and the order of their copies has meaning. For genomes whose genes may change their
+/// counts, such as bit strings or real-valued vectors, see [`PositionalCrossoverStrategy`].
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 #[non_exhaustive]
-pub enum CrossoverStrategy {
+pub enum PermutationCrossoverStrategy {
     /// Keeps chains of neighbors shared by both parents and joins them in a random order.
     /// See [`common_partition_crossover`] to choose the partition order yourself.
     CommonPartition,
@@ -32,30 +34,30 @@ pub enum CrossoverStrategy {
     /// Takes the cycle through a random position from the first parent and all other positions
     /// from the second. See [`cycle_crossover`] (CX).
     Cycle,
-
-    /// Joins the first parent's prefix to the second's suffix at a random cut between genes.
-    /// A single-gene genome is copied from the first parent. See [`single_point_crossover`] (SPX).
-    SinglePoint,
 }
 
-impl CrossoverStrategy {
-    /// Combines equal-length parents, returning an offspring of that length.
+impl PermutationCrossoverStrategy {
+    /// Combines parents that are permutations of the same distinct genes, returning an offspring
+    /// that is a permutation of those genes.
     ///
-    /// Empty parents give an empty genome. Except for single-point crossover, parents must be
-    /// permutations of the same distinct genes; use [`crossover_with_repetition`](Self::crossover_with_repetition)
-    /// when copies of a gene have an occurrence order.
+    /// Empty parents give an empty genome. Use
+    /// [`crossover_with_repetition`](Self::crossover_with_repetition) when copies of a gene have
+    /// an occurrence order.
     ///
     /// # Panics
-    /// Panics if the parent genomes have different lengths. Strategies other than
-    /// single-point crossover may also panic if the parents are not permutations of the same
-    /// genes.
+    /// Panics if the parent genomes have different lengths, and may panic if the parents are not
+    /// permutations of the same genes.
     pub fn crossover<G: Copy + PartialOrd + Eq + Hash>(
         &self,
         parent1: &[G],
         parent2: &[G],
         rng: &mut Rng,
     ) -> Vec<G> {
-        assert!(parent1.len() == parent2.len());
+        assert_eq!(
+            parent1.len(),
+            parent2.len(),
+            "parents must have equal lengths"
+        );
         if parent1.is_empty() {
             return Vec::new();
         }
@@ -86,12 +88,6 @@ impl CrossoverStrategy {
                 let start = rng.random_range(0..parent1.len());
                 cycle_crossover(parent1, parent2, start)
             }
-            Self::SinglePoint => {
-                // The point is between two genes, so the offspring takes at least one gene of
-                // each parent; a single gene has no such point and is copied from parent1.
-                let point = rng.random_range(1..parent1.len().max(2));
-                single_point_crossover(parent1, parent2, point)
-            }
         }
     }
 
@@ -108,14 +104,12 @@ impl CrossoverStrategy {
     /// Without repeated genes, the offspring is the one [`crossover`](Self::crossover) produces
     /// from the same state of `rng`.
     ///
-    /// The offspring has the parents' length. For permutation strategies, the parents must
-    /// contain the same number of copies of every gene. Single-point crossover does not
-    /// preserve those counts.
+    /// The parents must contain the same number of copies of every gene, and the offspring keeps
+    /// those counts.
     ///
     /// # Panics
-    /// Panics if the parent genomes have different lengths. Strategies other than
-    /// single-point crossover may also panic if the parents do not have the same genes, each
-    /// repeated the same number of times.
+    /// Panics if the parent genomes have different lengths, and may panic if the parents do not
+    /// have the same genes, each repeated the same number of times.
     ///
     /// # Example
     /// ```
@@ -125,7 +119,7 @@ impl CrossoverStrategy {
     /// let parent1 = vec![0, 0, 1, 1, 2, 2];
     /// let parent2 = vec![2, 1, 0, 2, 1, 0];
     ///
-    /// let mut offspring = CrossoverStrategy::Order.crossover_with_repetition(
+    /// let mut offspring = PermutationCrossoverStrategy::Order.crossover_with_repetition(
     ///     &parent1,
     ///     &parent2,
     ///     &mut Rng::from_seed(1),
@@ -143,6 +137,63 @@ impl CrossoverStrategy {
     ) -> Vec<G> {
         let offspring = self.crossover(&numbered(parent1), &numbered(parent2), rng);
         offspring.into_iter().map(|(gene, _)| gene).collect()
+    }
+}
+
+/// Strategies for combining two equal-length parents position by position.
+///
+/// Each position of the offspring takes the gene of either parent at that position, so a gene
+/// can occur more or fewer times in the offspring than in either parent. This suits bit strings,
+/// real-valued vectors, categories, and other genomes of any [`Clone`] genes. For permutations,
+/// see [`PermutationCrossoverStrategy`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[non_exhaustive]
+pub enum PositionalCrossoverStrategy {
+    /// Joins the first parent's prefix to the second's suffix at a random cut between genes.
+    /// A single-gene genome is copied from the first parent. See [`single_point_crossover`] (SPX).
+    SinglePoint,
+
+    /// Chooses the gene at each position independently from either parent, with equal chance.
+    /// See [`uniform_crossover`].
+    Uniform,
+}
+
+impl PositionalCrossoverStrategy {
+    /// Combines equal-length parents, returning an offspring of that length.
+    ///
+    /// Empty parents give an empty genome.
+    ///
+    /// # Panics
+    /// Panics if the parent genomes have different lengths.
+    ///
+    /// # Example
+    /// ```
+    /// use rusty_genes::*;
+    ///
+    /// let offspring = PositionalCrossoverStrategy::Uniform.crossover(
+    ///     &[0.5_f64, 1.5, 2.5],
+    ///     &[-0.5, -1.5, -2.5],
+    ///     &mut Rng::from_seed(1),
+    /// );
+    /// assert!(offspring.iter().enumerate().all(|(i, &gene)| gene.abs() == i as f64 + 0.5));
+    /// ```
+    pub fn crossover<G: Clone>(&self, parent1: &[G], parent2: &[G], rng: &mut Rng) -> Vec<G> {
+        assert_eq!(
+            parent1.len(),
+            parent2.len(),
+            "parents must have equal lengths"
+        );
+        if parent1.is_empty() {
+            return Vec::new();
+        }
+
+        match self {
+            Self::SinglePoint => {
+                let point = rng.random_range(1..parent1.len().max(2));
+                single_point_crossover(parent1, parent2, point)
+            }
+            Self::Uniform => uniform_crossover(parent1, parent2, rng),
+        }
     }
 }
 
@@ -173,7 +224,7 @@ impl CrossoverStrategy {
 ///         partitions
 ///             .iter()
 ///             .enumerate()
-///             .find(|(i, partition)| partition.contains(&preferred_gene))
+///             .find(|(_, partition)| partition.contains(&preferred_gene))
 ///             .map(|(i, _)| i)
 ///     }).unwrap_or(0)
 /// });
@@ -188,7 +239,11 @@ where
     G: Copy + PartialOrd + Eq + Hash,
     F: FnMut(Option<&G>, &[Vec<G>]) -> usize,
 {
-    assert!(parent1.len() == parent2.len());
+    assert_eq!(
+        parent1.len(),
+        parent2.len(),
+        "parents must have equal lengths"
+    );
 
     let mut offspring = Vec::with_capacity(parent1.len());
 
@@ -240,7 +295,11 @@ pub fn successor_crossover<G>(parent1: &[G], parent2: &[G], pivot: G) -> Vec<G>
 where
     G: Copy + Eq + Hash,
 {
-    assert!(parent1.len() == parent2.len());
+    assert_eq!(
+        parent1.len(),
+        parent2.len(),
+        "parents must have equal lengths"
+    );
 
     let n = parent1.len();
     if n < 2 {
@@ -248,52 +307,46 @@ where
     }
 
     let positions1 = positions(parent1);
-    let positions2 = positions(parent2);
-    let mut visited = GeneSet::with_capacity_and_hasher(n, Default::default());
-    // Every gene of parent1 before this position is visited.
+    let mut positions2 = vec![usize::MAX; n];
+    let order2 = parent2
+        .iter()
+        .enumerate()
+        .map(|(position, gene)| {
+            let index = positions1[gene];
+            assert_eq!(
+                positions2[index],
+                usize::MAX,
+                "parents must be permutations"
+            );
+            positions2[index] = position;
+            index
+        })
+        .collect::<Vec<_>>();
+    let mut visited = vec![false; n];
     let mut first_unvisited = 0;
-
-    let mut current = pivot;
-    let mut offspring = vec![pivot; n];
-    for next in offspring.iter_mut().skip(1) {
-        visited.insert(current);
-
-        let current_pos1 = positions1[&current];
-        let current_pos2 = positions2[&current];
-
-        let next1 = parent1[if current_pos1 + 1 != n {
-            current_pos1 + 1
-        } else {
-            0
-        }];
-        let next2 = parent2[if current_pos2 + 1 != n {
-            current_pos2 + 1
-        } else {
-            0
-        }];
-
-        let is_next1_visited = visited.contains(&next1);
-        let is_next2_visited = visited.contains(&next2);
-        *next = if is_next1_visited && is_next2_visited {
-            while visited.contains(&parent1[first_unvisited]) {
+    let mut current = positions1[&pivot];
+    let mut offspring = Vec::with_capacity(n);
+    offspring.push(pivot);
+    for _ in 1..n {
+        visited[current] = true;
+        let next1 = if current + 1 != n { current + 1 } else { 0 };
+        let position2 = positions2[current];
+        let next2_position = if position2 + 1 != n { position2 + 1 } else { 0 };
+        let next2 = order2[next2_position];
+        let (next, gene) = if visited[next1] && visited[next2] {
+            while visited[first_unvisited] {
                 first_unvisited += 1;
             }
-            parent1[first_unvisited]
-        } else if is_next1_visited {
-            next2
-        } else if is_next2_visited {
-            next1
+            (first_unvisited, parent1[first_unvisited])
+        } else if visited[next1] {
+            (next2, parent2[next2_position])
+        } else if visited[next2] || positions2[next1] < next2 {
+            (next1, parent1[next1])
         } else {
-            let next1_pos2 = positions2[&next1];
-            let next2_pos1 = positions1[&next2];
-            if next1_pos2 < next2_pos1 {
-                next1
-            } else {
-                next2
-            }
+            (next2, parent2[next2_position])
         };
-
-        current = *next;
+        current = next;
+        offspring.push(gene);
     }
     offspring
 }
@@ -338,7 +391,11 @@ pub fn edge_recombination_crossover<G>(
 where
     G: Copy + Eq + Hash,
 {
-    assert!(parent1.len() == parent2.len());
+    assert_eq!(
+        parent1.len(),
+        parent2.len(),
+        "parents must have equal lengths"
+    );
 
     let n = parent1.len();
     if n < 2 {
@@ -446,7 +503,11 @@ pub fn partially_mapped_crossover<G>(parent1: &[G], parent2: &[G], range: Range<
 where
     G: Copy + Eq + Hash,
 {
-    assert!(parent1.len() == parent2.len());
+    assert_eq!(
+        parent1.len(),
+        parent2.len(),
+        "parents must have equal lengths"
+    );
 
     let n = parent1.len();
     if n < 2 {
@@ -455,6 +516,16 @@ where
 
     let p1 = range.start;
     let p2 = range.end;
+    assert!(
+        p1 <= p2 && p2 <= n,
+        "crossover range {range:?} must satisfy start <= end <= {n}"
+    );
+    if p1 == p2 {
+        return parent2.to_vec();
+    }
+    if p1 == 0 && p2 == n {
+        return parent1.to_vec();
+    }
     let mut offspring = vec![parent1[0]; n];
 
     offspring[p1..p2].copy_from_slice(&parent1[p1..p2]);
@@ -508,10 +579,17 @@ pub fn order_crossover<G>(parent1: &[G], parent2: &[G], range: Range<usize>) -> 
 where
     G: Copy + Eq + Hash,
 {
-    assert!(parent1.len() == parent2.len());
-    assert!(range.start <= range.end && range.end <= parent1.len());
-
+    assert_eq!(
+        parent1.len(),
+        parent2.len(),
+        "parents must have equal lengths"
+    );
     let n = parent1.len();
+    assert!(
+        range.start <= range.end && range.end <= n,
+        "crossover range {range:?} must satisfy start <= end <= {n}"
+    );
+
     if range.is_empty() {
         return parent2.to_vec();
     }
@@ -589,7 +667,11 @@ pub fn cycle_crossover<G>(parent1: &[G], parent2: &[G], start: usize) -> Vec<G>
 where
     G: Copy + Eq + Hash,
 {
-    assert!(parent1.len() == parent2.len());
+    assert_eq!(
+        parent1.len(),
+        parent2.len(),
+        "parents must have equal lengths"
+    );
 
     let n = parent1.len();
     if n == 0 {
@@ -636,15 +718,50 @@ where
 /// ```
 pub fn single_point_crossover<G>(parent1: &[G], parent2: &[G], point: usize) -> Vec<G>
 where
-    G: Copy,
+    G: Clone,
 {
-    assert!(parent1.len() == parent2.len());
+    assert_eq!(
+        parent1.len(),
+        parent2.len(),
+        "parents must have equal lengths"
+    );
 
-    let mut offspring = parent1.to_vec();
-    if point < parent2.len() {
-        offspring[point..].copy_from_slice(&parent2[point..]);
-    }
-    offspring
+    let point = point.min(parent1.len());
+    parent1[..point]
+        .iter()
+        .chain(&parent2[point..])
+        .cloned()
+        .collect()
+}
+
+/// Independently clones each position from either parent with equal probability.
+///
+/// The parents must have equal lengths, and the offspring has that length. Empty parents
+/// return an empty genome. Gene multiplicity is not preserved, so this is suitable for
+/// positional genomes, such as bits, parameters, or categories, rather than permutations.
+///
+/// # Panics
+/// Panics if the parent genomes have different lengths.
+pub fn uniform_crossover<G: Clone>(parent1: &[G], parent2: &[G], rng: &mut Rng) -> Vec<G> {
+    assert_eq!(
+        parent1.len(),
+        parent2.len(),
+        "parents must have equal lengths"
+    );
+
+    let from_first = Selection::new(0.5);
+    parent1
+        .iter()
+        .zip(parent2)
+        .map(|(first, second)| {
+            if from_first.selects(rng) {
+                first
+            } else {
+                second
+            }
+            .clone()
+        })
+        .collect()
 }
 
 /// Pairs each gene of `genome` with the number of its copies before it.

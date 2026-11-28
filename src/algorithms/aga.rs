@@ -39,28 +39,35 @@ use super::*;
 /// algorithms", IEEE Transactions on Systems, Man, and Cybernetics, 24(4), pp. 656-667, 1994.
 ///
 /// # Example
-/// Runs the algorithm on the model of the [OneMax example].
+/// Runs the algorithm on a OneMax `model`, which counts the `true` bits of a bit string, as in
+/// the example of [`Evolution`].
 /// ```
-/// # mod one_max { include!("../../examples/one_max.rs"); }
-/// # use one_max::*;
 /// use rusty_genes::*;
 ///
 /// const ONE_MAX_LENGTH: usize = 100;
+/// # // OneMax: count the `true` bits, aiming for a string of 100 bits that are all `true`.
+/// # let model = GenomeModel::new(
+/// #     |bits: &Vec<bool>, _: &mut Rng| Ok(bits.iter().filter(|&&bit| bit).count() as f64),
+/// #     |first: &Vec<bool>, second: &Vec<bool>, rng: &mut Rng| {
+/// #         PositionalCrossoverStrategy::SinglePoint.crossover(first, second, rng)
+/// #     },
+/// #     |bits: &mut Vec<bool>, rng: &mut Rng| BinaryMutationStrategy::BitFlip.mutate(bits, rng),
+/// # )
+/// # .with_goal(100.0)?;
 ///
-/// let mut evolution = AdaptiveGeneticAlgorithm::new(OneMaxEvolutionModel)
+/// let mut evolution = AdaptiveGeneticAlgorithm::new(model)
 ///     .with_selector(TournamentSelection::new(4)?)
 ///     .into_evolution()
 ///     .with_generation_limit(200);
 ///
+/// let random_bits = |rng: &mut Rng| (0..ONE_MAX_LENGTH).map(|_| rng.random_bool(0.5)).collect();
 /// let solution = evolution
-///     .run(&ONE_MAX_LENGTH)?
+///     .run_with(|_, _, rng| Ok(ScoredGenome::new(random_bits(rng))))?
 ///     .into_fittest_so_far();
 ///
 /// println!("Best score: {} of {}", solution.score(), ONE_MAX_LENGTH);
 /// # Ok::<(), EvolutionError>(())
 /// ```
-///
-/// [OneMax example]: https://github.com/Khojasteh/rusty_genes/blob/master/examples/one_max.rs
 pub struct AdaptiveGeneticAlgorithm<
     M: EvolutionModel,
     S = RouletteWheelSelection,

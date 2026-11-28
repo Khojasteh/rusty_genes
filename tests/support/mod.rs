@@ -87,7 +87,7 @@ impl EvolutionModel for WeightedBits {
         self.goal
     }
     fn crossover(&self, first: &BitGenome, second: &BitGenome, rng: &mut Rng) -> BitGenome {
-        CrossoverStrategy::SinglePoint
+        PositionalCrossoverStrategy::SinglePoint
             .crossover(&first.genes, &second.genes, rng)
             .into()
     }

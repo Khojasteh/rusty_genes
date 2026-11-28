@@ -7,8 +7,8 @@
 // The individual defines how to create a random bit string; the model defines how to combine,
 // change, and score bit strings. The standard genetic algorithm chooses parents by tournaments
 // of three: draw three candidates and take the best.
-// Crossover joins parts of two parents; mutation flips a bit, so it can introduce ones that
-// neither parent has. Their probabilities stay fixed during the run.
+// Crossover joins parts of two parents. Mutation can flip each bit independently, so it can
+// introduce ones that neither parent has. Their probabilities stay fixed during the run.
 //
 // Evolution starts with random bit strings, evaluates them, and breeds new generations. The
 // model supplies the optimum as a goal; a generation limit, and an optional time limit, also
@@ -165,20 +165,16 @@ impl EvolutionModel for OneMaxEvolutionModel {
     /// The parents must have the same length. Converting the result to `OneMax` leaves its
     /// score invalid until the engine evaluates it.
     fn crossover(&self, parent1: &OneMax, parent2: &OneMax, rng: &mut Rng) -> OneMax {
-        CrossoverStrategy::SinglePoint
+        PositionalCrossoverStrategy::SinglePoint
             .crossover(&parent1.genome, &parent2.genome, rng)
             .into()
     }
 
-    /// Flips one randomly chosen bit, allowing new set bits even in an all-zero genome. The
-    /// individual remains invalid until it is evaluated again.
+    /// Flips each bit independently with probability `1 / genome length`, so a mutation flips
+    /// one bit on average. The score is invalidated until the genome is evaluated again.
     fn mutate(&self, individual: &mut OneMax, rng: &mut Rng) {
-        if !individual.genome.is_empty() {
-            let index = rng.random_range(0..individual.genome.len());
-            individual.genome[index] = !individual.genome[index];
-            // The cached count no longer describes the changed genome.
-            individual.score = f64::NAN;
-        }
+        BinaryMutationStrategy::BitFlip.mutate(&mut individual.genome, rng);
+        individual.score = f64::NAN;
     }
 
     /// Scores the individual by the number of `true` bits in its genome. Empty genomes remain

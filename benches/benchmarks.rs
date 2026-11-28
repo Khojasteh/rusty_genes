@@ -47,7 +47,7 @@ pub fn benchmark_crossover_strategies<M: Measurement>(
         let mut rng = Rng::from_seed(0);
         b.iter_batched(
             || (genome1.clone(), genome2.clone()),
-            |(p1, p2)| CrossoverStrategy::CommonPartition.crossover(&p1, &p2, &mut rng),
+            |(p1, p2)| PermutationCrossoverStrategy::CommonPartition.crossover(&p1, &p2, &mut rng),
             BatchSize::SmallInput,
         );
     });
@@ -56,7 +56,7 @@ pub fn benchmark_crossover_strategies<M: Measurement>(
         let mut rng = Rng::from_seed(0);
         b.iter_batched(
             || (genome1.clone(), genome2.clone()),
-            |(p1, p2)| CrossoverStrategy::Successor.crossover(&p1, &p2, &mut rng),
+            |(p1, p2)| PermutationCrossoverStrategy::Successor.crossover(&p1, &p2, &mut rng),
             BatchSize::SmallInput,
         );
     });
@@ -65,7 +65,9 @@ pub fn benchmark_crossover_strategies<M: Measurement>(
         let mut rng = Rng::from_seed(0);
         b.iter_batched(
             || (genome1.clone(), genome2.clone()),
-            |(p1, p2)| CrossoverStrategy::EdgeRecombination.crossover(&p1, &p2, &mut rng),
+            |(p1, p2)| {
+                PermutationCrossoverStrategy::EdgeRecombination.crossover(&p1, &p2, &mut rng)
+            },
             BatchSize::SmallInput,
         );
     });
@@ -74,7 +76,7 @@ pub fn benchmark_crossover_strategies<M: Measurement>(
         let mut rng = Rng::from_seed(0);
         b.iter_batched(
             || (genome1.clone(), genome2.clone()),
-            |(p1, p2)| CrossoverStrategy::PartiallyMapped.crossover(&p1, &p2, &mut rng),
+            |(p1, p2)| PermutationCrossoverStrategy::PartiallyMapped.crossover(&p1, &p2, &mut rng),
             BatchSize::SmallInput,
         );
     });
@@ -83,7 +85,7 @@ pub fn benchmark_crossover_strategies<M: Measurement>(
         let mut rng = Rng::from_seed(0);
         b.iter_batched(
             || (genome1.clone(), genome2.clone()),
-            |(p1, p2)| CrossoverStrategy::Order.crossover(&p1, &p2, &mut rng),
+            |(p1, p2)| PermutationCrossoverStrategy::Order.crossover(&p1, &p2, &mut rng),
             BatchSize::SmallInput,
         );
     });
@@ -92,7 +94,7 @@ pub fn benchmark_crossover_strategies<M: Measurement>(
         let mut rng = Rng::from_seed(0);
         b.iter_batched(
             || (genome1.clone(), genome2.clone()),
-            |(p1, p2)| CrossoverStrategy::Cycle.crossover(&p1, &p2, &mut rng),
+            |(p1, p2)| PermutationCrossoverStrategy::Cycle.crossover(&p1, &p2, &mut rng),
             BatchSize::SmallInput,
         );
     });
@@ -101,7 +103,7 @@ pub fn benchmark_crossover_strategies<M: Measurement>(
         let mut rng = Rng::from_seed(0);
         b.iter_batched(
             || (genome1.clone(), genome2.clone()),
-            |(p1, p2)| CrossoverStrategy::SinglePoint.crossover(&p1, &p2, &mut rng),
+            |(p1, p2)| PositionalCrossoverStrategy::SinglePoint.crossover(&p1, &p2, &mut rng),
             BatchSize::SmallInput,
         );
     });
@@ -124,13 +126,15 @@ pub fn benchmark_crossover_with_repetition<M: Measurement>(
         rng.shuffle(&mut genome2);
     }
     let strategies = [
-        ("CommonPartition", CrossoverStrategy::CommonPartition),
-        ("Successor", CrossoverStrategy::Successor),
-        ("ERX", CrossoverStrategy::EdgeRecombination),
-        ("PMX", CrossoverStrategy::PartiallyMapped),
-        ("OX", CrossoverStrategy::Order),
-        ("CX", CrossoverStrategy::Cycle),
-        ("SPX", CrossoverStrategy::SinglePoint),
+        (
+            "CommonPartition",
+            PermutationCrossoverStrategy::CommonPartition,
+        ),
+        ("Successor", PermutationCrossoverStrategy::Successor),
+        ("ERX", PermutationCrossoverStrategy::EdgeRecombination),
+        ("PMX", PermutationCrossoverStrategy::PartiallyMapped),
+        ("OX", PermutationCrossoverStrategy::Order),
+        ("CX", PermutationCrossoverStrategy::Cycle),
     ];
 
     group.throughput(Throughput::Elements(genome1.len() as u64));
@@ -158,35 +162,35 @@ pub fn benchmark_mutation_strategies<M: Measurement>(
     group.bench_function("Swap", |b| {
         let mut rng = Rng::from_seed(0);
         let mut genome = Vec::from_iter(0..genome_length);
-        b.iter(|| MutationStrategy::Swap.mutate(&mut genome, &mut rng));
+        b.iter(|| PermutationMutationStrategy::Swap.mutate(&mut genome, &mut rng));
         black_box(genome);
     });
 
     group.bench_function("Duplicate", |b| {
         let mut rng = Rng::from_seed(0);
         let mut genome = Vec::from_iter(0..genome_length);
-        b.iter(|| MutationStrategy::Duplicate.mutate(&mut genome, &mut rng));
+        b.iter(|| duplicate_mutation(&mut genome, &mut rng));
         black_box(genome);
     });
 
     group.bench_function("Insertion", |b| {
         let mut rng = Rng::from_seed(0);
         let mut genome = Vec::from_iter(0..genome_length);
-        b.iter(|| MutationStrategy::Insertion.mutate(&mut genome, &mut rng));
+        b.iter(|| PermutationMutationStrategy::Insertion.mutate(&mut genome, &mut rng));
         black_box(genome);
     });
 
     group.bench_function("Inversion", |b| {
         let mut rng = Rng::from_seed(0);
         let mut genome = Vec::from_iter(0..genome_length);
-        b.iter(|| MutationStrategy::Inversion.mutate(&mut genome, &mut rng));
+        b.iter(|| PermutationMutationStrategy::Inversion.mutate(&mut genome, &mut rng));
         black_box(genome);
     });
 
     group.bench_function("Scramble", |b| {
         let mut rng = Rng::from_seed(0);
         let mut genome = Vec::from_iter(0..genome_length);
-        b.iter(|| MutationStrategy::Scramble.mutate(&mut genome, &mut rng));
+        b.iter(|| PermutationMutationStrategy::Scramble.mutate(&mut genome, &mut rng));
         black_box(genome);
     });
 }

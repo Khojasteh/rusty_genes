@@ -17,30 +17,37 @@ use super::*;
 /// [`DiversityGuidedGeneticAlgorithm`].
 ///
 /// # Example
-/// Runs the algorithm on the model of the [OneMax example].
+/// Runs the algorithm on a OneMax `model`, which counts the `true` bits of a bit string, as in
+/// the example of [`Evolution`].
 /// ```
-/// # mod one_max { include!("../../examples/one_max.rs"); }
-/// # use one_max::*;
 /// use rusty_genes::*;
 ///
 /// const ONE_MAX_LENGTH: usize = 100;
+/// # // OneMax: count the `true` bits, aiming for a string of 100 bits that are all `true`.
+/// # let model = GenomeModel::new(
+/// #     |bits: &Vec<bool>, _: &mut Rng| Ok(bits.iter().filter(|&&bit| bit).count() as f64),
+/// #     |first: &Vec<bool>, second: &Vec<bool>, rng: &mut Rng| {
+/// #         PositionalCrossoverStrategy::SinglePoint.crossover(first, second, rng)
+/// #     },
+/// #     |bits: &mut Vec<bool>, rng: &mut Rng| BinaryMutationStrategy::BitFlip.mutate(bits, rng),
+/// # )
+/// # .with_goal(100.0)?;
 ///
-/// let mut ga = GeneticAlgorithm::new(OneMaxEvolutionModel)
+/// let mut ga = GeneticAlgorithm::new(model)
 ///     .with_crossover_rate(0.7)?
 ///     .with_mutation_rate(0.2)?
 ///     .with_selector(LinearSelection::new(1.25)?)
 ///     .into_evolution()
 ///     .with_generation_limit(200);
 ///
+/// let random_bits = |rng: &mut Rng| (0..ONE_MAX_LENGTH).map(|_| rng.random_bool(0.5)).collect();
 /// let solution = ga
-///     .run(&ONE_MAX_LENGTH)?
+///     .run_with(|_, _, rng| Ok(ScoredGenome::new(random_bits(rng))))?
 ///     .into_fittest_so_far();
 ///
 /// println!("Best score: {} of {}", solution.score(), ONE_MAX_LENGTH);
 /// # Ok::<(), EvolutionError>(())
 /// ```
-///
-/// [OneMax example]: https://github.com/Khojasteh/rusty_genes/blob/master/examples/one_max.rs
 pub struct GeneticAlgorithm<M: EvolutionModel, S = TournamentSelection, V = FamilyCompetition> {
     model: M,
     population_size: usize,
