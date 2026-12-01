@@ -62,16 +62,31 @@ where
     }
     // With a bounding diagonal, normalization bounds deviations before squaring. This avoids
     // overflow at large coordinate scales without the per-coordinate cost of a scaled norm.
-    let distances = points
-        .map(|point| {
-            average
-                .iter()
-                .zip(point)
-                .map(|((origin, mean), x)| ((x - origin) / diagonal - mean).powi(2))
-                .sum::<f64>()
-                .sqrt()
-        })
-        .sum::<f64>();
+    let squared_deviations = |point: P| {
+        average
+            .iter()
+            .zip(point)
+            .map(|((origin, mean), x)| ((x - origin) / diagonal - mean).powi(2))
+    };
+    let mut rows = points.map(squared_deviations);
+    let mut distances = -0.0;
+    while let Some(first) = rows.next() {
+        let Some(second) = rows.next() else {
+            distances += first.sum::<f64>().sqrt();
+            break;
+        };
+        // Independent point sums can occupy separate SIMD lanes without regrouping additions.
+        let (a, b) =
+            if first.size_hint().0 == average.len() && second.size_hint().0 == average.len() {
+                first
+                    .zip(second)
+                    .fold((-0.0, -0.0), |(a, b), (x, y)| (a + x, b + y))
+            } else {
+                (first.sum::<f64>(), second.sum::<f64>())
+            };
+        distances += a.sqrt();
+        distances += b.sqrt();
+    }
     distances / count
 }
 

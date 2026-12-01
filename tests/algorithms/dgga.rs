@@ -101,6 +101,24 @@ fn distance_to_average_point_is_relative_to_the_diagonal() {
 }
 
 #[test]
+fn distance_to_average_point_adds_coordinates_in_order_when_summing_two_points_together() {
+    // Coordinates without an exact length are summed one point at a time, so they give the
+    // expected result bit for bit. Odd and even counts cover a point left without a partner.
+    let mut rng = Rng::from_seed(7);
+    for count in [6, 7] {
+        let points: Vec<Vec<f64>> = (0..count)
+            .map(|_| (0..9).map(|_| rng.random_f64() * 1e3).collect())
+            .collect();
+        let paired = distance_to_average_point(points.iter().map(|p| p.iter().copied()), 3e3);
+        let single = distance_to_average_point(
+            points.iter().map(|p| p.iter().copied().filter(|_| true)),
+            3e3,
+        );
+        assert_eq!(paired.to_bits(), single.to_bits(), "{count} points");
+    }
+}
+
+#[test]
 fn diversity_preserves_distances_at_extreme_scales() {
     // The endpoints of a line are half its length from their average, at every scale.
     for scale in [
