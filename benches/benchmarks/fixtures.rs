@@ -83,7 +83,7 @@ impl EvolutionModel for OneMaxEvolutionModel {
     }
 
     fn evaluate(&self, individual: &mut OneMax, _: &mut Rng) -> Result<(), EvolutionError> {
-        individual.score = individual.genome.iter().filter(|&&one| one).count() as f64;
+        individual.score = count_ones(&individual.genome) as f64;
         Ok(())
     }
 }

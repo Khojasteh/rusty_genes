@@ -519,7 +519,7 @@ pub fn flip_k_bits_mutation(genome: &mut [bool], k: usize, rng: &mut Rng) {
 /// This preserves the number of `true` bits. A genome missing either bit value is left
 /// unchanged without drawing randomness.
 pub fn swap_opposite_bits_mutation(genome: &mut [bool], rng: &mut Rng) {
-    let true_count = genome.iter().filter(|&&bit| bit).count();
+    let true_count = count_ones(genome);
     let false_count = genome.len() - true_count;
     if true_count == 0 || false_count == 0 {
         return;
@@ -528,19 +528,17 @@ pub fn swap_opposite_bits_mutation(genome: &mut [bool], rng: &mut Rng) {
     let true_rank = rng.random_range(0..true_count);
     let false_rank = rng.random_range(0..false_count);
     let index_of = |value, mut rank: usize| {
-        // Count full blocks before scanning individual bits so that the count can vectorize.
-        const BLOCK_LEN: usize = 128;
         let mut offset = 0;
         let mut candidates = &*genome;
-        while candidates.len() >= BLOCK_LEN {
-            let (block, rest) = candidates.split_at(BLOCK_LEN);
-            let matches = block.iter().filter(|&&bit| bit == value).count();
+        while let Some((block, rest)) = candidates.split_first_chunk::<BIT_COUNT_BLOCK>() {
+            let ones = count_ones(block);
+            let matches = if value { ones } else { block.len() - ones };
             if rank < matches {
                 candidates = block;
                 break;
             }
             rank -= matches;
-            offset += BLOCK_LEN;
+            offset += block.len();
             candidates = rest;
         }
         let mut remaining = rank + 1;
