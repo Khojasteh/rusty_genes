@@ -25,7 +25,7 @@ generations, and why the run stopped.
 Add the crate to your Cargo project with:
 
 ```sh
-cargo add rusty_genes@0.4.0
+cargo add rusty_genes@0.4.1
 ```
 
 The [API documentation][api] includes a runnable model and describes the types and hooks
@@ -93,12 +93,12 @@ problem or propose an extension.
 RustyGenes is licensed under the [MIT License][license]. The API is not stable yet and may
 change between releases.
 
-[api]: https://docs.rs/rusty_genes/0.4.0/rusty_genes/
-[architecture]: https://github.com/Khojasteh/rusty_genes/blob/v0.4.0/ARCHITECTURE.md
-[changelog]: https://github.com/Khojasteh/rusty_genes/blob/v0.4.0/CHANGELOG.md
-[license]: https://github.com/Khojasteh/rusty_genes/blob/v0.4.0/LICENSE
-[one_max]: https://github.com/Khojasteh/rusty_genes/blob/v0.4.0/examples/one_max.rs
-[knapsack]: https://github.com/Khojasteh/rusty_genes/blob/v0.4.0/examples/knapsack.rs
-[flow_shop]: https://github.com/Khojasteh/rusty_genes/blob/v0.4.0/examples/flow_shop.rs
-[curve_fitting]: https://github.com/Khojasteh/rusty_genes/blob/v0.4.0/examples/curve_fitting.rs
-[batched_sphere]: https://github.com/Khojasteh/rusty_genes/blob/v0.4.0/examples/batched_sphere.rs
+[api]: https://docs.rs/rusty_genes/0.4.1/rusty_genes/
+[architecture]: https://github.com/Khojasteh/rusty_genes/blob/v0.4.1/ARCHITECTURE.md
+[changelog]: https://github.com/Khojasteh/rusty_genes/blob/v0.4.1/CHANGELOG.md
+[license]: https://github.com/Khojasteh/rusty_genes/blob/v0.4.1/LICENSE
+[one_max]: https://github.com/Khojasteh/rusty_genes/blob/v0.4.1/examples/one_max.rs
+[knapsack]: https://github.com/Khojasteh/rusty_genes/blob/v0.4.1/examples/knapsack.rs
+[flow_shop]: https://github.com/Khojasteh/rusty_genes/blob/v0.4.1/examples/flow_shop.rs
+[curve_fitting]: https://github.com/Khojasteh/rusty_genes/blob/v0.4.1/examples/curve_fitting.rs
+[batched_sphere]: https://github.com/Khojasteh/rusty_genes/blob/v0.4.1/examples/batched_sphere.rs

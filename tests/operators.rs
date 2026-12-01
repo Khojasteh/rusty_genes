@@ -9,6 +9,15 @@ mod support;
 use rusty_genes::*;
 
 #[test]
+fn count_ones_widens_block_counts_and_includes_the_tail() {
+    for len in [0, 1, 127, 128, 129, 255, 256, 257, 1025] {
+        assert_eq!(count_ones(&vec![true; len]), len);
+        let alternating = (0..len).map(|i| i % 2 == 0).collect::<Vec<_>>();
+        assert_eq!(count_ones(&alternating), len.div_ceil(2));
+    }
+}
+
+#[test]
 fn random_range_accepts_exclusive_and_inclusive_bounds() {
     let mut rng = Rng::from_seed(0);
     assert_eq!(rng.random_range(usize::MAX - 1..usize::MAX), usize::MAX - 1);

@@ -86,6 +86,30 @@ impl Hasher for GeneHasher {
     }
 }
 
+const BIT_COUNT_BLOCK: usize = 128;
+// `count_ones` sums each block in a `u8`, so a larger block would overflow.
+const _: () = assert!(BIT_COUNT_BLOCK <= u8::MAX as usize);
+
+/// Returns the number of genes equal to `true` in a binary genome.
+///
+/// An empty genome has a count of zero.
+///
+/// # Example
+/// ```
+/// use rusty_genes::count_ones;
+///
+/// let genome = [true, false, true, true];
+/// assert_eq!(count_ones(&genome), 3);
+/// assert_eq!(count_ones(&[]), 0);
+/// ```
+pub fn count_ones(genome: &[bool]) -> usize {
+    // Each block fits in a byte, so counts can be accumulated in narrow lanes before widening.
+    genome
+        .chunks(BIT_COUNT_BLOCK)
+        .map(|block| usize::from(block.iter().map(|&bit| u8::from(bit)).sum::<u8>()))
+        .sum()
+}
+
 /// Uniformly samples an ordered pair of distinct indices in `0..n`.
 ///
 /// Either index may be the larger one.
