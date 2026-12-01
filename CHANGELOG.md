@@ -3,6 +3,26 @@
 All notable changes to RustyGenes are documented in this file. The format is based on
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## [0.4.1] - 2026-12-01
+
+This release speeds up a bit-string mutation and the diversity measure, and adds a function
+that counts the `true` bits of a genome. Results do not change: existing code needs no
+changes, and seeded runs follow the same trajectories as in 0.4.0.
+
+### Added
+
+- `count_ones` returns the number of `true` genes in a `bool` genome. The OneMax example
+  scores candidates with it.
+
+### Changed
+
+- `swap_opposite_bits_mutation`, and `BinaryMutationStrategy::SwapOppositeBits`, which calls
+  it, are faster on long genomes. They draw the same random numbers and exchange the same bits
+  as before.
+- `distance_to_average_point` is faster when each point reports its exact number of
+  coordinates, as the iterators of arrays, slices, and vectors do, and returns the same value,
+  to the last bit, as before.
+
 ## [0.4.0] - 2026-11-29
 
 This release extends the library beyond permutations and lets models do more of the work that
@@ -604,6 +624,7 @@ random number generator.
 - Swap, scramble, inversion, insertion, and duplicate mutation.
 - An implementation of the OneMax problem.
 
+[0.4.1]: https://github.com/Khojasteh/rusty_genes/compare/v0.4.0...v0.4.1
 [0.4.0]: https://github.com/Khojasteh/rusty_genes/compare/v0.3.0...v0.4.0
 [0.3.0]: https://github.com/Khojasteh/rusty_genes/compare/v0.2.0...v0.3.0
 [0.2.0]: https://github.com/Khojasteh/rusty_genes/compare/v0.1.3...v0.2.0
